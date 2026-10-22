@@ -1,5 +1,14 @@
 # Codifix live cutover — updated 2026-10-19
 
+## Superseded installed-version checkpoint — 22 October 2026
+
+The Mac and Monolith application services have now been upgraded to verified
+Codifix 3.0.0 stable. See the [stable rollout and current acceptance record](../codifix-3.0.0-rollout/README.md).
+Trust remains last recorded on rc.1; its new stable-upgrade handoff is prepared,
+not executed. The rc.1 version/publication observations below remain historical
+rename evidence rather than the current installed-state inventory.
+
+
 Codifix 3.0.0-rc.1 rename and scoped participating-host cutover are complete.
 Older rehearsal notes describe historical states, not the live deployment.
 Final exchange evidence is recorded in [Trust closeout](trust-federation-closeout.md).

@@ -227,6 +227,22 @@ Stop any foreground or transient dev process on the same port before starting
 the persistent unit. This unit starts only the source backend, using the dev
 overlay; it does not alter packaged or area services.
 
+### Current Monolith stable-runtime override
+
+The 22 October 2026 installed rollout pins the existing user-managed
+`codifix-dev.service` to the verified 3.0.0 executable and Web assets while
+retaining `CODIFIX_PROFILE=dev`, the dev overlay, loopback listeners and the
+separate `codifix_project_dev` database. It therefore advertises `3.0.0-dev`.
+The mutable source build remains untouched.
+
+The override is
+`~/.config/systemd/user/codifix-dev.service.d/30-stable-3.0.0.conf`.
+Rebuilding `target/debug/codifix` and restarting this unit will continue to use
+the pinned stable executable until a later source-development task explicitly
+removes the override and restores the selected Web path. See the
+[rollout record](../reviews/codifix-3.0.0-rollout/README.md#development-service-pin)
+for exact runtime paths and retained recovery evidence.
+
 ## Common Pitfalls
 
 **`dev profile active but <project config>/config.dev.toml is missing`**
