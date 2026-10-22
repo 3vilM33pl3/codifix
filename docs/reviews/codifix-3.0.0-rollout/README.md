@@ -52,11 +52,48 @@ The user service override is:
 
 The only project dev-overlay change is `service.web_root` pointing to that stable Web tree. `CODIFIX_PROFILE=dev`, loopback listeners, disabled background/provider settings and the isolated database remain. The mutable `target/debug` source build is preserved. A later source-development task can explicitly remove this pin and restore its chosen Web path.
 
-## Existing interactive clients
+## Interactive client restart completed — 22 October 2026
 
-The managed services are stable. Already-open Monolith client sessions still have twelve rc.1 stdio MCP bridges and one rc.1 TUI loaded in memory at the final process inventory. Their installed executable path now points to stable; reconnect/reopen those client sessions to load it. They were retained because replacing a live stdio transport or terminal process cannot preserve its owning client's protocol/session state automatically. Newly invoked MCP status checks pass against all three upgraded areas with canonical `codifix_*` tool names.
+Olivier explicitly requested restarting the remaining Monolith MCP bridges and
+TUI after the installed rollout. That follow-up is now complete.
 
-Historical Memory Layer skill bundles in other repositories are unchanged; this rollout updates current installed Codifix bundles rather than re-running the completed product rename.
+- The TUI was gracefully closed and reopened in its original tmux pane
+  `homelab-0:2.4`, keeping the Homelab identity, working directory and shell.
+  New PID `1396680` advertises 3.0.0.
+- The managed Codex app-server was restarted through its supported daemon
+  command after checking its loaded chat was idle with no background terminals.
+  It reconnected that chat and started three stable MCP bridges. Its new PID is
+  `1417550`; the configured Homelab and General MCP servers report connected,
+  33 tools each and no tool error.
+- The separate Monolith desktop client was closed with standard SIGTERM and
+  relaunched with the same executable, working directory and recovered desktop
+  session environment. Native quit shortcut had not closed it; no SIGKILL was
+  used. The new native window/main PID `1452814` and backend `1453882` are
+  healthy. Saved window and chat/sidebar state matched the private pre-restart
+  snapshot. Six stable MCP bridges started through ordinary application restore.
+
+The final inventory at 11:22 UTC found nine active MCP bridges, one TUI, two
+managed watchers and four application/dev service processes. Every executable
+matched the official stable CLI SHA-256 above. All twelve original rc.1 MCP
+processes and the original TUI process are gone. Dormant connections are
+reclaimed by the owning clients rather than artificially kept alive; opening
+another saved chat uses the installed stable command.
+
+Workshop, Homelab, General and the isolated dev endpoint remained healthy with
+database up. Dev retains its expected 3.0.0-dev profile label. Gateway, Mac, CA,
+routing, credentials and grants were not changed by this client restart.
+
+Private evidence is under the Monolith recovery root's `client-restart/`:
+`final-runtime-inventory.json`, `tui-result.json`,
+`daemon-before-restart.json`, `daemon-after-status.json`,
+`desktop-sigterm-result.json` and `service-health.json`.
+The configuration reload API acknowledged a refresh, but did not replace the
+resident bridges immediately; restarting their owners completed the requested
+runtime transition without sending prompts to another chat.
+
+Historical Memory Layer skill bundles in other repositories remain unchanged;
+this rollout updates current installed Codifix bundles rather than repeating
+the product rename.
 
 ## Recovery and evidence
 
