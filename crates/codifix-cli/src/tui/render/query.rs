@@ -343,3 +343,16 @@ pub(in crate::tui) fn query_text_window(
     lines.drain(..skip);
     (lines, offset.min(u16::MAX as usize) as u16)
 }
+
+#[cfg(test)]
+mod window_tests {
+    use super::*;
+    #[test]
+    fn query_scroll_window_reaches_text_beyond_u16() {
+        let lines = (0..70_000)
+            .map(|n| Line::from(format!("line {n}")))
+            .collect();
+        let (window, offset) = query_text_window(lines, 80, 69_999);
+        assert_eq!(window[offset as usize].to_string(), "line 69999");
+    }
+}

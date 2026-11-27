@@ -3060,3 +3060,92 @@ fn shell_viewport_uses_the_actual_variable_footer_height() {
         }
     }
 }
+
+#[test]
+fn stacked_query_pages_reach_long_answers_and_canonical_evidence() {
+    for (width, height) in [(120, 30), (80, 20)] {
+        let mut app = new_test_app();
+        let mut response = test_query_response_with_two_results();
+        response.answer = format!("{}\nANSWER_TAIL", "Long answer [1]. ".repeat(400));
+        app.query.query_response = Some(response);
+        app.query.query_text = "Question for project memory".into();
+        app.query.query_selected_detail = Some(test_memory_detail(&format!(
+            "{}\nCANONICAL_TAIL",
+            "Canonical evidence. ".repeat(400)
+        )));
+        let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+        let render = |terminal: &mut Terminal<TestBackend>, app: &App| {
+            terminal
+                .draw(|f| {
+                    crate::tui::tabs::query::draw_query_tab(
+                        f,
+                        &crate::tui::tabs::TabRenderContext::new(app),
+                        f.area(),
+                    )
+                })
+                .unwrap();
+            terminal
+                .backend()
+                .buffer()
+                .content
+                .chunks(width as usize)
+                .map(|row| row.iter().map(|cell| cell.symbol()).collect::<String>())
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        let initial = render(&mut terminal, &app);
+        for title in ["Question", "Answer", "Ranked evidence", "Selected evidence"] {
+            assert!(initial.contains(title), "{title}: {width}x{height}");
+        }
+        for marker in ["ANSWER_TAIL", "CANONICAL_TAIL"] {
+            let mut observed = String::new();
+            for _ in 0..500 {
+                observed.push_str(&render(&mut terminal, &app));
+                let view = &app.query.query_viewport;
+                let (position, limit) = if view.detail_focus {
+                    (view.detail_scroll.get(), view.detail_limit.get())
+                } else {
+                    (view.answer_scroll.get(), view.answer_limit.get())
+                };
+                if position == limit {
+                    break;
+                }
+                let mut ctx = crate::tui::tabs::TabContext::new(&app);
+                assert_eq!(
+                    crate::tui::tabs::query::update(
+                        &tab_key(KeyCode::PageDown),
+                        &mut app.query,
+                        &mut ctx
+                    ),
+                    crate::tui::tabs::TabAction::Redraw
+                );
+            }
+            assert!(
+                observed.contains(marker),
+                "missing {marker} at {width}x{height}"
+            );
+            let mut ctx = crate::tui::tabs::TabContext::new(&app);
+            crate::tui::tabs::query::update(&tab_key(KeyCode::PageDown), &mut app.query, &mut ctx);
+            let view = &app.query.query_viewport;
+            let (position, limit) = if view.detail_focus {
+                (view.detail_scroll.get(), view.detail_limit.get())
+            } else {
+                (view.answer_scroll.get(), view.answer_limit.get())
+            };
+            assert_eq!(position, limit);
+            crate::tui::tabs::query::update(&tab_key(KeyCode::PageUp), &mut app.query, &mut ctx);
+            let position_after_up = if app.query.query_viewport.detail_focus {
+                app.query.query_viewport.detail_scroll.get()
+            } else {
+                app.query.query_viewport.answer_scroll.get()
+            };
+            assert!(position_after_up < position);
+            crate::tui::tabs::query::update(&tab_key(KeyCode::F(6)), &mut app.query, &mut ctx);
+        }
+        app.query.query_viewport.detail_scroll.set(100);
+        let mut ctx = crate::tui::tabs::TabContext::new(&app);
+        crate::tui::tabs::query::update(&tab_key(KeyCode::Char('j')), &mut app.query, &mut ctx);
+        assert_eq!(app.query.query_selected_index, 1);
+        assert_eq!(app.query.query_viewport.detail_scroll.get(), 0);
+    }
+}
