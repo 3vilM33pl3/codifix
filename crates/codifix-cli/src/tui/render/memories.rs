@@ -650,7 +650,13 @@ pub(in crate::tui) fn memory_row(item: &ProjectMemoryListItem) -> Row<'static> {
 }
 
 pub(in crate::tui) fn memory_detail_max_scroll(app: &App, frame_area: Rect) -> u16 {
-    let root = split_root_area(frame_area);
+    let root = split_root_area(
+        frame_area,
+        footer_height(
+            app.meta.profile,
+            app.conversations.footer_companion().is_some(),
+        ),
+    );
     let detail_area = split_memories_area(root[2], true)[1];
     let block = themed_focus_block(
         "Detail",

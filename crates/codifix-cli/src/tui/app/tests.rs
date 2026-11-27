@@ -123,7 +123,14 @@ fn help_scroll_is_clamped_to_rendered_content() {
     app.active_tab = TabKind::Embeddings;
     app.open_help_for_active_tab();
     let frame = ratatui::layout::Rect::new(0, 0, 100, 24);
-    let max_scroll = super::help_max_scroll(app.chrome.help.help_tab, frame);
+    let max_scroll = super::help_max_scroll(
+        app.chrome.help.help_tab,
+        frame,
+        super::footer_height(
+            app.meta.profile,
+            app.conversations.footer_companion().is_some(),
+        ),
+    );
     assert!(max_scroll > 0);
 
     app.scroll_help_in_area(500, frame);
@@ -419,10 +426,10 @@ fn dev_commit_label_formats_clean_dirty_and_unknown_states() {
 
 #[test]
 fn footer_height_adds_dev_banner_without_changing_prod_footer() {
-    assert_eq!(super::footer_height(Profile::Prod, false), 4);
-    assert_eq!(super::footer_height(Profile::Dev, false), 5);
-    assert_eq!(super::footer_height(Profile::Prod, true), 5);
-    assert_eq!(super::footer_height(Profile::Dev, true), 6);
+    assert_eq!(super::footer_height(Profile::Prod, false), 3);
+    assert_eq!(super::footer_height(Profile::Dev, false), 4);
+    assert_eq!(super::footer_height(Profile::Prod, true), 4);
+    assert_eq!(super::footer_height(Profile::Dev, true), 5);
 }
 
 #[test]
@@ -1423,52 +1430,145 @@ fn agents_tab_initial_selection_falls_back_to_first_row_without_match() {
 }
 
 #[test]
-fn tab_order_restores_activity_after_query() {
-    assert_eq!(TabKind::Memories.index(), 0);
-    assert_eq!(TabKind::Agents.index(), 1);
-    assert_eq!(TabKind::Query.index(), 2);
-    assert_eq!(TabKind::Activity.index(), 3);
-    assert_eq!(TabKind::Errors.index(), 4);
-    assert_eq!(TabKind::Project.index(), 5);
-    assert_eq!(TabKind::Review.index(), 6);
-    assert_eq!(TabKind::Watchers.index(), 7);
-    assert_eq!(TabKind::Skills.index(), 8);
-    assert_eq!(TabKind::Automations.index(), 9);
-    assert_eq!(TabKind::Embeddings.index(), 10);
-    assert_eq!(TabKind::Resume.index(), 11);
+fn primary_navigation_cycles_six_tabs_and_groups_secondary_destinations() {
+    use crate::tui::state::{MORE_ENTRIES, VISIBLE_TABS};
+    for (index, tab) in VISIBLE_TABS.iter().enumerate() {
+        assert_eq!(tab.index(), index);
+        assert_eq!(tab.next().prev(), *tab);
+    }
+    assert_eq!(TabKind::Memories.next(), TabKind::Activity);
+    assert_eq!(TabKind::Conversations.next(), TabKind::More);
+    assert_eq!(TabKind::Memories.prev(), TabKind::More);
+    for (tab, _, _, _) in MORE_ENTRIES {
+        assert_eq!(tab.next(), TabKind::Memories);
+        assert_eq!(tab.prev(), TabKind::Conversations);
+    }
+}
 
-    assert_eq!(TabKind::Jobs.index(), 12);
-    assert_eq!(TabKind::Supervisor.index(), 13);
-    assert_eq!(TabKind::Jobs.next(), TabKind::Supervisor);
-    assert_eq!(TabKind::Memories.prev(), TabKind::Conversations);
-    assert_eq!(TabKind::Memories.next(), TabKind::Agents);
-    assert_eq!(TabKind::Query.next(), TabKind::Activity);
-    assert_eq!(TabKind::Activity.prev(), TabKind::Query);
-    assert_eq!(TabKind::Activity.next(), TabKind::Errors);
-    assert_eq!(TabKind::Errors.prev(), TabKind::Activity);
-    assert_eq!(TabKind::Errors.next(), TabKind::Project);
-    assert_eq!(TabKind::Project.prev(), TabKind::Errors);
-    assert_eq!(TabKind::Project.next(), TabKind::Review);
-    assert_eq!(TabKind::Review.prev(), TabKind::Project);
-    assert_eq!(TabKind::Review.next(), TabKind::Watchers);
-    assert_eq!(TabKind::Watchers.prev(), TabKind::Review);
-    assert_eq!(TabKind::Watchers.next(), TabKind::Skills);
-    assert_eq!(TabKind::Skills.prev(), TabKind::Watchers);
-    assert_eq!(TabKind::Skills.next(), TabKind::Automations);
-    assert_eq!(TabKind::Automations.prev(), TabKind::Skills);
-    assert_eq!(TabKind::Automations.next(), TabKind::Embeddings);
-    assert_eq!(TabKind::Embeddings.prev(), TabKind::Automations);
-    assert_eq!(TabKind::Embeddings.next(), TabKind::Resume);
-    assert_eq!(TabKind::Resume.prev(), TabKind::Embeddings);
-    assert_eq!(TabKind::Resume.next(), TabKind::Jobs);
-    assert_eq!(TabKind::Supervisor.next(), TabKind::Offline);
-    assert_eq!(TabKind::Offline.index(), 14);
-    assert_eq!(TabKind::Offline.next(), TabKind::Conversations);
-    assert_eq!(TabKind::Conversations.index(), 15);
-    assert_eq!(TabKind::Conversations.next(), TabKind::Memories);
-    assert_eq!(TabKind::Conversations.prev(), TabKind::Offline);
-    assert_eq!(TabKind::Offline.prev(), TabKind::Supervisor);
-    assert_eq!(TabKind::Jobs.prev(), TabKind::Resume);
+#[tokio::test]
+async fn more_keyboard_opens_each_destination_and_escape_restores_menu() {
+    use crate::tui::state::MORE_ENTRIES;
+    let mut app = new_test_app();
+    app.resume.resume_loaded = true;
+    let config = serde_json::from_value(serde_json::json!({
+        "service":{"bind_addr":"127.0.0.1:1"},
+        "database":{"url":"postgresql://unused/unused"}
+    }))
+    .unwrap();
+    let api = super::ApiClient::new(reqwest::Client::new(), config);
+    app.set_active_tab(TabKind::More);
+    for (index, (tab, _, _, _)) in MORE_ENTRIES.iter().enumerate() {
+        assert_eq!(app.chrome.more_selected, index);
+        app.handle_key(KeyEvent::from(KeyCode::Enter), &api, None)
+            .await
+            .unwrap();
+        assert_eq!(app.active_tab, *tab);
+        app.handle_key(KeyEvent::from(KeyCode::Esc), &api, None)
+            .await
+            .unwrap();
+        assert_eq!(app.active_tab, TabKind::More);
+        assert_eq!(app.chrome.more_selected, index);
+        app.handle_key(KeyEvent::from(KeyCode::Down), &api, None)
+            .await
+            .unwrap();
+    }
+    assert_eq!(app.chrome.more_selected, 0);
+    app.handle_key(KeyEvent::from(KeyCode::Char('k')), &api, None)
+        .await
+        .unwrap();
+    assert_eq!(app.chrome.more_selected, MORE_ENTRIES.len() - 1);
+    app.handle_key(KeyEvent::from(KeyCode::Char('j')), &api, None)
+        .await
+        .unwrap();
+    assert_eq!(app.chrome.more_selected, 0);
+    app.handle_key(KeyEvent::from(KeyCode::Tab), &api, None)
+        .await
+        .unwrap();
+    assert_eq!(app.active_tab, TabKind::Memories);
+    app.handle_key(KeyEvent::from(KeyCode::BackTab), &api, None)
+        .await
+        .unwrap();
+    assert_eq!(app.active_tab, TabKind::More);
+}
+
+#[tokio::test]
+async fn escape_cancels_offline_editor_and_help_before_leaving_view() {
+    let mut app = new_test_app();
+    let config = serde_json::from_value(serde_json::json!({
+        "service":{"bind_addr":"127.0.0.1:1"},
+        "database":{"url":"postgresql://unused/unused"}
+    }))
+    .unwrap();
+    let api = super::ApiClient::new(reqwest::Client::new(), config);
+    app.set_active_tab(TabKind::Offline);
+    app.offline.editing = true;
+    app.handle_key(KeyEvent::from(KeyCode::Esc), &api, None)
+        .await
+        .unwrap();
+    assert_eq!(app.active_tab, TabKind::Offline);
+    assert!(!app.offline.editing);
+    app.open_help_for_active_tab();
+    app.handle_key(KeyEvent::from(KeyCode::Esc), &api, None)
+        .await
+        .unwrap();
+    assert!(!app.chrome.help.help_open);
+    assert_eq!(app.active_tab, TabKind::Offline);
+    app.handle_key(KeyEvent::from(KeyCode::Esc), &api, None)
+        .await
+        .unwrap();
+    assert_eq!(app.active_tab, TabKind::More);
+}
+
+#[test]
+fn more_menu_fits_supported_terminal_sizes_even_when_backend_is_down() {
+    use crate::tui::state::MORE_ENTRIES;
+    for (width, height) in [(80, 24), (120, 34)] {
+        let mut app = new_test_app();
+        app.meta.profile = Profile::Dev;
+        app.service.health_ok = false;
+        app.set_active_tab(TabKind::More);
+        let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+        terminal.draw(|frame| super::draw(frame, &app)).unwrap();
+        let buffer = terminal.backend().buffer();
+        let row = |y| {
+            (0..width)
+                .map(|x| buffer.cell((x, y)).unwrap().symbol())
+                .collect::<String>()
+        };
+        let tab_row = row(1);
+        let mut previous = 0;
+        for label in [
+            "Memories",
+            "Activity",
+            "Query",
+            "Review",
+            "Conversations",
+            "More",
+        ] {
+            let index = tab_row
+                .find(label)
+                .unwrap_or_else(|| panic!("missing {label}: {tab_row}"));
+            assert!(index >= previous);
+            previous = index;
+        }
+        let body = (2..height - 4).map(row).collect::<Vec<_>>().join("\n");
+        for (_, _, label, description) in MORE_ENTRIES {
+            assert!(body.contains(label), "missing {label} at {width}x{height}");
+            assert!(
+                body.contains(description),
+                "missing {description} at {width}x{height}"
+            );
+        }
+        for heading in [
+            "Project work",
+            "Runtime monitoring",
+            "Automation & policy",
+            "Maintenance",
+        ] {
+            assert_eq!(body.matches(heading).count(), 1);
+        }
+        assert!(row(height - 4).contains("Tab tabs"));
+    }
 }
 
 #[test]
@@ -2917,5 +3017,46 @@ async fn read_only_viewer_blocks_legacy_global_project_mutations() {
         app.handle_key(KeyEvent::from(KeyCode::Char(shortcut)), &api, None)
             .await
             .unwrap();
+    }
+}
+
+#[test]
+fn shell_keeps_active_search_and_tag_buffers_visible() {
+    for mode in [
+        super::InputMode::Search("visible filter".into()),
+        super::InputMode::Tag("visible tag".into()),
+    ] {
+        let mut app = new_test_app();
+        app.chrome.input_mode = mode;
+        let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+        terminal.draw(|frame| super::draw(frame, &app)).unwrap();
+        let buffer = terminal.backend().buffer();
+        let rendered = (0..24)
+            .map(|y| {
+                (0..80)
+                    .map(|x| buffer.cell((x, y)).unwrap().symbol())
+                    .collect::<String>()
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(rendered.contains("visible"));
+        assert!(rendered.contains("Enter apply"));
+        assert!(rendered.contains("Esc cancel"));
+    }
+}
+
+#[test]
+fn shell_viewport_uses_the_actual_variable_footer_height() {
+    let area = ratatui::layout::Rect::new(0, 0, 80, 24);
+    for profile in [Profile::Prod, Profile::Dev] {
+        for companion in [false, true] {
+            let footer = super::footer_height(profile, companion);
+            let chunks = super::split_root_area(area, footer);
+            assert_eq!(chunks[0].height, 1);
+            assert_eq!(chunks[1].height, 1);
+            assert_eq!(chunks[2].height, 24 - 2 - footer);
+            assert_eq!(chunks[3].height, footer);
+            assert_eq!(chunks[2].bottom(), chunks[3].top());
+        }
     }
 }

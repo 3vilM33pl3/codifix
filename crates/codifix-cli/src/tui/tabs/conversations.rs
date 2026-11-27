@@ -684,19 +684,15 @@ impl App {
         true
     }
     fn conversation_content_area(&self) -> ratatui::layout::Rect {
-        use ratatui::layout::{Constraint, Layout};
         let area = crate::tui::render::current_frame_area()
             .unwrap_or_else(crate::tui::render::default_frame_area);
-        let root = Layout::vertical([
-            Constraint::Length(3),
-            Constraint::Length(3),
-            Constraint::Min(10),
-            Constraint::Length(crate::tui::render::footer_height(
+        let root = crate::tui::render::split_root_area(
+            area,
+            crate::tui::render::footer_height(
                 self.meta.profile,
                 self.conversations.footer_companion().is_some(),
-            )),
-        ])
-        .split(area);
+            ),
+        );
         root[2]
     }
     fn clamp_conversation_scroll(&mut self) {

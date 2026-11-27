@@ -42,8 +42,8 @@ pub(in crate::tui) fn append_resume_briefing_lines(lines: &mut Vec<Line<'static>
     }
 }
 
-pub(in crate::tui) fn help_max_scroll(tab: TabKind, frame_area: Rect) -> u16 {
-    let root = split_root_area(frame_area);
+pub(in crate::tui) fn help_max_scroll(tab: TabKind, frame_area: Rect, footer: u16) -> u16 {
+    let root = split_root_area(frame_area, footer);
     help_max_scroll_in_area(tab, root[2])
 }
 

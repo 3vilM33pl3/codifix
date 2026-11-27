@@ -131,14 +131,14 @@ pub(in crate::tui) fn display_filter(value: &str) -> String {
     }
 }
 
-pub(in crate::tui) fn split_root_area(area: Rect) -> [Rect; 4] {
+pub(in crate::tui) fn split_root_area(area: Rect, footer: u16) -> [Rect; 4] {
     let chunks = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
             Constraint::Length(1),
             Constraint::Length(1),
             Constraint::Min(1),
-            Constraint::Length(3),
+            Constraint::Length(footer),
         ])
         .split(area);
     [chunks[0], chunks[1], chunks[2], chunks[3]]

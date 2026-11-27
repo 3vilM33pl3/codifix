@@ -3637,7 +3637,14 @@ impl App {
     }
 
     fn scroll_help_in_area(&mut self, delta: i16, frame_area: Rect) {
-        let max_scroll = help_max_scroll(self.chrome.help.help_tab, frame_area);
+        let max_scroll = help_max_scroll(
+            self.chrome.help.help_tab,
+            frame_area,
+            footer_height(
+                self.meta.profile,
+                self.conversations.footer_companion().is_some(),
+            ),
+        );
         self.chrome.help.help_scroll = if delta.is_negative() {
             self.chrome
                 .help
@@ -3654,7 +3661,14 @@ impl App {
 
     fn scroll_help_end(&mut self) {
         let area = current_frame_area().unwrap_or_else(default_frame_area);
-        self.chrome.help.help_scroll = help_max_scroll(self.chrome.help.help_tab, area);
+        self.chrome.help.help_scroll = help_max_scroll(
+            self.chrome.help.help_tab,
+            area,
+            footer_height(
+                self.meta.profile,
+                self.conversations.footer_companion().is_some(),
+            ),
+        );
     }
 
     fn scroll_memory_detail(&mut self, delta: i16) {

@@ -338,10 +338,14 @@ mod tests {
         );
     }
     #[test]
-    fn supervisor_is_in_both_tab_navigation_directions() {
-        use crate::tui::state::{TabKind, VISIBLE_TABS};
-        assert_eq!(TabKind::Supervisor.next(), TabKind::Offline);
-        assert_eq!(TabKind::Supervisor.prev(), TabKind::Jobs);
+    fn supervisor_is_available_in_more_menu() {
+        use crate::tui::state::{MORE_ENTRIES, TabKind, VISIBLE_TABS};
+        assert!(
+            MORE_ENTRIES
+                .iter()
+                .any(|entry| entry.0 == TabKind::Supervisor)
+        );
+        assert_eq!(TabKind::Supervisor.index(), TabKind::More.index());
         for (index, tab) in VISIBLE_TABS.iter().enumerate() {
             assert_eq!(tab.index(), index);
             assert_eq!(tab.next().prev(), *tab);

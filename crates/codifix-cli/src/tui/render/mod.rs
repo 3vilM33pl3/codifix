@@ -4,7 +4,7 @@
 
 use codifix_config::Profile;
 use ratatui::{
-    layout::{Constraint, Direction, Layout},
+    layout::{Constraint, Layout},
     style::{Modifier, Style},
     text::{Line, Span},
     widgets::{Block, Paragraph, Tabs},
@@ -49,15 +49,10 @@ pub(in crate::tui) fn draw(frame: &mut ratatui::Frame<'_>, app: &App) {
     );
 
     let companion = app.conversations.footer_companion();
-    let chunks = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([
-            Constraint::Length(1),
-            Constraint::Length(1),
-            Constraint::Min(1),
-            Constraint::Length(footer_height(app.meta.profile, companion.is_some())),
-        ])
-        .split(frame.area());
+    let chunks = split_root_area(
+        frame.area(),
+        footer_height(app.meta.profile, companion.is_some()),
+    );
 
     let titles = VISIBLE_TABS
         .iter()
@@ -72,13 +67,31 @@ pub(in crate::tui) fn draw(frame: &mut ratatui::Frame<'_>, app: &App) {
         .meta
         .area
         .as_ref()
-        .map(|area| format!(" · {}", area.name))
-        .unwrap_or_default();
-    let context = format!(
-        "Codifix{profile} · {}{area} · v{}",
-        app.project,
-        env!("CARGO_PKG_VERSION")
-    );
+        .map(|area| area.name.as_str())
+        .unwrap_or("—");
+    let identity = if frame.area().width >= 120 {
+        app.meta
+            .area
+            .as_ref()
+            .map(|area| format!(" · instance: {}", area.instance_id))
+            .unwrap_or_default()
+    } else {
+        String::new()
+    };
+    let context = Line::from(vec![
+        Span::styled(
+            format!("▸ Codifix{profile}"),
+            Style::default()
+                .fg(Theme::ACCENT)
+                .add_modifier(Modifier::BOLD),
+        ),
+        Span::raw(format!(" · area: {area} · project: {}", app.project)),
+        Span::styled(
+            format!(" · ● {}", service_status_label(app)),
+            Style::default().fg(service_status_color(app)),
+        ),
+        Span::raw(format!("{identity} · v{}", env!("CARGO_PKG_VERSION"))),
+    ]);
     frame.render_widget(
         Paragraph::new(context).style(Style::default().fg(Theme::MUTED)),
         chunks[0],
@@ -95,7 +108,17 @@ pub(in crate::tui) fn draw(frame: &mut ratatui::Frame<'_>, app: &App) {
         );
     frame.render_widget(tabs, chunks[1]);
 
-    let control_line = if app.chrome.help.help_open {
+    let control_line = if let InputMode::Search(buffer)
+    | InputMode::Tag(buffer)
+    | InputMode::Query(buffer) = &app.chrome.input_mode
+    {
+        let label = match &app.chrome.input_mode {
+            InputMode::Search(_) => "Search",
+            InputMode::Tag(_) => "Tag",
+            _ => "Question",
+        };
+        Line::from(format!("{label}: {buffer}█ · Enter apply · Esc cancel"))
+    } else if app.chrome.help.help_open {
         Line::from("Esc back · j/k scroll · PgUp/PgDn page · Home/End jump")
     } else {
         let local = match app.active_tab {
@@ -103,7 +126,7 @@ pub(in crate::tui) fn draw(frame: &mut ratatui::Frame<'_>, app: &App) {
             TabKind::Memories => "j/k select · Enter detail · / search",
             TabKind::Activity => "j/k select · g brief · A audit",
             TabKind::Query => "Enter ask · j/k select",
-            TabKind::Review => "j/k select · Enter review",
+            TabKind::Review => "j/k select · y approve · n reject · p policy",
             TabKind::Conversations => {
                 if app.conversations.my_inbox_selected() {
                     "Enter open · v view · i sign in · o sign out"
@@ -119,16 +142,16 @@ pub(in crate::tui) fn draw(frame: &mut ratatui::Frame<'_>, app: &App) {
             TabKind::Errors => "j/k select · r refresh",
             TabKind::Project => "j/k scroll · r refresh",
             TabKind::Watchers => "j/k scroll · r refresh",
-            TabKind::Skills => "j/k select · Enter inspect",
-            TabKind::Automations => "j/k select · Enter inspect",
-            TabKind::Embeddings => "j/k select · Enter inspect · r refresh",
+            TabKind::Skills => "j/k select · f filter · u repair",
+            TabKind::Automations => "j/k select · PgUp/PgDn detail",
+            TabKind::Embeddings => "j/k select · Enter toggle · c create",
         };
         let back = if app.active_tab.is_more_view() {
             " · Esc More"
         } else {
             ""
         };
-        Line::from(format!("{local}{back} · Tab next · h help · q quit"))
+        Line::from(format!("{local}{back} · Tab tabs · h help · q quit"))
     };
 
     if app.chrome.help.help_open {
