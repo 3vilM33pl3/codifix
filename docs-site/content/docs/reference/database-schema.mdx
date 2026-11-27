@@ -10,7 +10,7 @@ Codifix stores durable state in PostgreSQL. This page explains the stable storag
 In apply mode the service runs append-only migrations at startup. In
 `verify_only` mode, the migration owner applies them first and the service
 checks the schema on startup. Codifix 3.1.0 embeds
-migrations through 0105. PostgreSQL must have pgvector
+migrations through 0105. The development branch adds 0106 for Inbox reply links. PostgreSQL must have pgvector
 installed; the schema-owner setup must permit its extension and migrations.
 Do not infer application-version compatibility from an early table definition.
 
@@ -37,6 +37,7 @@ Do not infer application-version compatibility from an early table definition.
 | `0086`–`0094` | Native desktop sessions, specialist tasks, prepared plans, usage and delegation leases. |
 | `0095`–`0100` | Private Inbox, conversation artifacts, disclosure and observation provenance, moderation. |
 | `0103`–`0105` | Incident records, SSH renewal events and companion upgrade evidence. |
+| `0106` | Parent message IDs for direct Inbox replies and dispatches. |
 
 ## Table groups
 

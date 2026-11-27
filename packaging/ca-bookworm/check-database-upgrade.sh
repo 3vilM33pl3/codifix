@@ -224,14 +224,14 @@ check_upgrade() {
   stop_service
 
   start_service "$work/candidate" 3.1.0 upgrade
-  [[ $(schema_head) == 105 ]]
+  [[ $(schema_head) == 106 ]]
   schema_history > "$work/candidate-history"
   diff -u "$work/prior-history" <(head -n "$(wc -l < "$work/prior-history")" "$work/candidate-history")
   [[ $(memory_id) == "$before" ]]
   stop_service
 
   start_service "$work/candidate" 3.1.0 restart
-  [[ $(schema_head) == 105 ]]
+  [[ $(schema_head) == 106 ]]
   after=$(memory_id)
   [[ $after == "$before" ]]
   request /v1/query --json \
@@ -241,7 +241,7 @@ check_upgrade() {
 
   dropdb --maintenance-db="$db_admin" "$database"
   database=''
-  echo "PASS: native $arch packaged $version to 3.1.0 database upgrade ($prior_head to 105), migration history and application data preserved through restart"
+  echo "PASS: native $arch packaged $version to 3.1.0 database upgrade ($prior_head to 106), migration history and application data preserved through restart"
 }
 
 verify_candidate

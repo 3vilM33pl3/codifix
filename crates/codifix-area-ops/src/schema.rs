@@ -11,7 +11,7 @@ use std::{borrow::Cow, path::PathBuf, time::Duration};
 
 // Explicitly reviewed through the Codifix 3.1 agency upgrades migration. Never
 // derive this from the current directory: new SQL requires a fresh-schema review.
-const HEAD: i64 = 105;
+const HEAD: i64 = 106;
 // Same compatibility rule as codifix-service::runtime and codifix-test-support. Preserve
 // the applied checksum; migration 16 removes the obsolete dimensionless index.
 const VECTOR_COMPAT: &str = r#"
@@ -309,8 +309,8 @@ mod tests {
         let original = sqlx::migrate!("../../migrations");
         let compatible = migrations();
         let plan = describe(&compatible).unwrap();
-        assert_eq!(plan.migration_head, 105);
-        assert_eq!(plan.migrations, 103);
+        assert_eq!(plan.migration_head, 106);
+        assert_eq!(plan.migrations, 104);
         assert!(!plan.creates_credentials && !plan.starts_services);
         for (original, actual) in original.iter().zip(compatible.iter()) {
             assert_eq!(original.checksum, actual.checksum);
@@ -334,7 +334,7 @@ mod tests {
         }
         let mut future = migrations();
         let mut next = future.iter().last().unwrap().clone();
-        next.version = 106;
+        next.version = HEAD + 1;
         future.migrations.to_mut().push(next);
         assert!(describe(&future).is_err());
     }
