@@ -8,7 +8,7 @@ use ratatui::{
     layout::{Constraint, Direction, Layout, Rect},
     style::{Modifier, Style},
     text::{Line, Span},
-    widgets::{Paragraph, Row, Table, Wrap},
+    widgets::{Cell, Paragraph, Row, Table, Wrap},
 };
 use std::fs;
 
@@ -53,15 +53,20 @@ pub(in crate::tui) fn draw_skills_tab(
 
     let rows = visible_skills.iter().map(|skill| {
         Row::new(vec![
-            skill.name.clone(),
-            skill.source_kind.label().to_string(),
-            skill.status.label().to_string(),
-            skill
-                .project_version
-                .as_deref()
-                .unwrap_or("n/a")
-                .to_string(),
-            format!("{:?}", skill.action),
+            Cell::from(skill.name.clone()),
+            Cell::from(skill.source_kind.label()),
+            Cell::from(Span::styled(
+                skill.status.label(),
+                skill_status_style(skill.status.label()),
+            )),
+            Cell::from(
+                skill
+                    .project_version
+                    .as_deref()
+                    .unwrap_or("n/a")
+                    .to_string(),
+            ),
+            Cell::from(format!("{:?}", skill.action)),
         ])
     });
     let table = Table::new(
@@ -117,7 +122,10 @@ pub(in crate::tui) fn draw_skills_tab(
             ]),
             Line::from(vec![
                 label_span("Status: "),
-                Span::styled(skill.status.label(), Style::default().fg(Theme::TEXT)),
+                Span::styled(
+                    skill.status.label(),
+                    skill_status_style(skill.status.label()),
+                ),
                 Span::raw("   "),
                 label_span("Action: "),
                 Span::styled(
@@ -256,4 +264,13 @@ fn skill_content_lines(project_path: &str) -> Vec<Line<'static>> {
             Style::default().fg(Theme::MUTED),
         ))],
     }
+}
+
+fn skill_status_style(label: &str) -> Style {
+    Style::default().fg(match label {
+        "up-to-date" => Theme::SUCCESS,
+        "invalid-version" | "missing" => Theme::DANGER,
+        "outdated" | "template-missing" | "unversioned" => Theme::WARNING,
+        _ => Theme::ACCENT,
+    })
 }

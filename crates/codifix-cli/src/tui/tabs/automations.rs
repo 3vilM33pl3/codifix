@@ -8,7 +8,7 @@ use ratatui::{
     layout::{Constraint, Direction, Layout, Rect},
     style::{Modifier, Style},
     text::{Line, Span},
-    widgets::{Paragraph, Row, Table, Wrap},
+    widgets::{Cell, Paragraph, Row, Table, Wrap},
 };
 
 pub(in crate::tui) fn draw_automations_tab(
@@ -48,25 +48,42 @@ pub(in crate::tui) fn draw_automations_tab(
             .filter(|approval| approval.loop_id == item.definition.loop_id)
             .count();
         Row::new(vec![
-            item.definition.loop_id.clone(),
-            effective_mode_label(item),
-            effective_scope_label(item),
-            latest_run_label(item),
-            pending.to_string(),
+            Cell::from(item.definition.loop_id.clone()),
+            Cell::from(effective_mode_label(item)),
+            Cell::from(effective_scope_label(item)),
+            Cell::from(Span::styled(
+                latest_run_label(item),
+                automation_run_style(item),
+            )),
+            Cell::from(
+                item.latest_run
+                    .as_ref()
+                    .map(|run| format_timestamp_medium(run.started_at))
+                    .unwrap_or_else(|| "never".into()),
+            ),
+            Cell::from(Span::styled(
+                pending.to_string(),
+                Style::default().fg(if pending > 0 {
+                    Theme::WARNING
+                } else {
+                    Theme::MUTED
+                }),
+            )),
         ])
     });
     let table = Table::new(
         rows,
         [
-            Constraint::Percentage(32),
-            Constraint::Percentage(18),
-            Constraint::Percentage(20),
-            Constraint::Percentage(20),
-            Constraint::Percentage(10),
+            Constraint::Min(12),
+            Constraint::Length(9),
+            Constraint::Length(8),
+            Constraint::Length(10),
+            Constraint::Length(24),
+            Constraint::Length(4),
         ],
     )
     .header(
-        Row::new(vec!["Loop", "Mode", "Scope", "Last run", "Pend"]).style(
+        Row::new(vec!["Loop", "Mode", "Scope", "Status", "Last run", "Pend"]).style(
             Style::default()
                 .fg(Theme::ACCENT)
                 .add_modifier(Modifier::BOLD),
@@ -361,4 +378,16 @@ fn latest_run_label(item: &AutomationListItem) -> String {
         .as_ref()
         .map(|run| run.status.as_str().to_string())
         .unwrap_or_else(|| "none".to_string())
+}
+
+fn automation_run_style(item: &AutomationListItem) -> Style {
+    Style::default().fg(
+        match item.latest_run.as_ref().map(|run| run.status.as_str()) {
+            Some("failed" | "error") => Theme::DANGER,
+            Some("blocked" | "pending" | "waiting" | "awaiting_approval") => Theme::WARNING,
+            Some("succeeded" | "completed" | "success") => Theme::SUCCESS,
+            Some("running") => Theme::ACCENT_STRONG,
+            _ => Theme::MUTED,
+        },
+    )
 }
