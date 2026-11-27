@@ -181,6 +181,7 @@ async fn deliver(
             member,
             root,
             req.client_message_id,
+            true,
             None,
         )
         .await?;

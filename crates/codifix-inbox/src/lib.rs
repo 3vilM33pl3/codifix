@@ -54,6 +54,7 @@ pub struct Message {
     pub created_at: DateTime<Utc>,
     pub delivery: String,
     pub root_id: Uuid,
+    /// Exact persisted parent when known; historical and ambiguous turns stay unlinked.
     #[serde(default)]
     pub reply_to_message_id: Option<Uuid>,
     pub recipient_member_ids: Vec<Uuid>,

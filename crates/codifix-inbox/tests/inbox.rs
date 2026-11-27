@@ -450,6 +450,16 @@ async fn replies_admit_actions_once_and_clarification_keeps_root_budget() {
         )
         .await
         .unwrap();
+    let detail = f.store.detail(f.human, c.conversation.id).await.unwrap();
+    assert_eq!(
+        detail
+            .messages
+            .iter()
+            .find(|m| m.id == answer)
+            .unwrap()
+            .reply_to_message_id,
+        None
+    );
     let rows = sqlx::query("SELECT id,turns FROM inbox_roots")
         .fetch_all(&f.db.pool)
         .await
@@ -578,5 +588,160 @@ async fn group_root_budget_is_independent_of_grant_order() {
             json!({"micro_usd":1500,"calls":16,"turns":8,"delegation_depth":2})
         );
     }
+    f.db.cleanup().await.unwrap();
+}
+
+#[tokio::test]
+async fn exact_reply_links_survive_interleaving_and_clarification_replays() {
+    let Some(f) = Fixture::new().await else {
+        return;
+    };
+    let c = f.conversation().await;
+    let id = c.conversation.id;
+    let input = f.msg("First request");
+    f.store.send(f.human, id, &input).await.unwrap();
+    let ticket = pending_dispatches(&f.db.pool, f.store.home_instance_id)
+        .await
+        .unwrap()
+        .remove(0);
+    let task = f.redeem(&ticket).await;
+    let other = f.msg("Independent request while first is running");
+    f.store.send(f.human, id, &other).await.unwrap();
+    let evidence = json!({"conversation_reply":{"version":1,"reply":"Please clarify", "question":"Which scope?", "actions":[],"peer_requests":[]}});
+    record_task_result(&f.db.pool, task, "input_required", None, Some(&evidence))
+        .await
+        .unwrap();
+    let reply_id = Uuid::new_v5(&task, b"conversation-reply");
+    let detail = f.store.detail(f.human, id).await.unwrap();
+    assert_eq!(
+        detail
+            .messages
+            .iter()
+            .find(|m| m.id == reply_id)
+            .unwrap()
+            .reply_to_message_id,
+        Some(input.client_message_id)
+    );
+    assert!(
+        detail
+            .messages
+            .iter()
+            .filter(|m| m.role == "human")
+            .all(|m| m.reply_to_message_id.is_none())
+    );
+    let answer = Uuid::new_v4();
+    assert!(
+        f.store
+            .respond(Uuid::new_v4(), id, task, answer, "Project".into())
+            .await
+            .is_err()
+    );
+    for _ in 0..2 {
+        f.store
+            .respond(f.human, id, task, answer, "Project".into())
+            .await
+            .unwrap();
+    }
+    let detail = f.store.detail(f.human, id).await.unwrap();
+    let answer_message = detail.messages.iter().find(|m| m.id == answer).unwrap();
+    assert_eq!(answer_message.reply_to_message_id, Some(reply_id));
+    assert_eq!(answer_message.root_id, input.client_message_id);
+    let resumed = pending_dispatches(&f.db.pool, f.store.home_instance_id)
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|d| d.id == Uuid::new_v5(&answer, c.members[0].id.as_bytes()))
+        .unwrap();
+    let resumed_task = f.redeem(&resumed).await;
+    let done =
+        json!({"conversation_reply":{"version":1,"reply":"Done", "actions":[],"peer_requests":[]}});
+    record_task_result(&f.db.pool, resumed_task, "completed", None, Some(&done))
+        .await
+        .unwrap();
+    record_task_result(&f.db.pool, resumed_task, "completed", None, Some(&done))
+        .await
+        .unwrap();
+    let detail = f.store.detail(f.human, id).await.unwrap();
+    let final_reply = detail
+        .messages
+        .iter()
+        .find(|m| m.id == Uuid::new_v5(&resumed_task, b"conversation-reply"))
+        .unwrap();
+    assert_eq!(final_reply.reply_to_message_id, Some(answer));
+    assert_eq!(final_reply.root_id, input.client_message_id);
+    assert!(
+        f.store
+            .respond(f.human, id, task, answer, "Changed".into())
+            .await
+            .is_err()
+    );
+    // The DB itself prevents links across roots, including within one owner.
+    assert!(
+        sqlx::query("UPDATE inbox_messages SET reply_to_message_id=$2 WHERE id=$1")
+            .bind(answer)
+            .bind(other.client_message_id)
+            .execute(&f.db.pool)
+            .await
+            .is_err()
+    );
+    f.db.cleanup().await.unwrap();
+}
+
+#[tokio::test]
+async fn historical_dispatches_and_missing_question_messages_remain_unlinked() {
+    let Some(f) = Fixture::new().await else {
+        return;
+    };
+    let c = f.conversation().await;
+    let input = f.msg("Historical request");
+    f.store
+        .send(f.human, c.conversation.id, &input)
+        .await
+        .unwrap();
+    let ticket = pending_dispatches(&f.db.pool, f.store.home_instance_id)
+        .await
+        .unwrap()
+        .remove(0);
+    sqlx::query("UPDATE inbox_dispatches SET reply_to_message_id=NULL WHERE id=$1")
+        .bind(ticket.id)
+        .execute(&f.db.pool)
+        .await
+        .unwrap();
+    let task = f.redeem(&ticket).await;
+    let evidence = json!({"conversation_reply":{"version":1,"reply":"Please clarify", "question":"Which scope?", "actions":[],"peer_requests":[]}});
+    record_task_result(&f.db.pool, task, "input_required", None, Some(&evidence))
+        .await
+        .unwrap();
+    let reply_id = Uuid::new_v5(&task, b"conversation-reply");
+    let detail = f.store.detail(f.human, c.conversation.id).await.unwrap();
+    assert_eq!(
+        detail
+            .messages
+            .iter()
+            .find(|m| m.id == reply_id)
+            .unwrap()
+            .reply_to_message_id,
+        None
+    );
+    sqlx::query("DELETE FROM inbox_messages WHERE id=$1")
+        .bind(reply_id)
+        .execute(&f.db.pool)
+        .await
+        .unwrap();
+    let answer = Uuid::new_v4();
+    let detail = f
+        .store
+        .respond(f.human, c.conversation.id, task, answer, "Project".into())
+        .await
+        .unwrap();
+    assert_eq!(
+        detail
+            .messages
+            .iter()
+            .find(|m| m.id == answer)
+            .unwrap()
+            .reply_to_message_id,
+        None
+    );
     f.db.cleanup().await.unwrap();
 }

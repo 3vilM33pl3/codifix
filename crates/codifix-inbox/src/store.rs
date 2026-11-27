@@ -846,6 +846,7 @@ async fn enqueue_turn(
     member: Uuid,
     root: Uuid,
     source: Uuid,
+    direct_human_input: bool,
     peer_message: Option<(&str, Uuid)>,
 ) -> Result<()> {
     let id = Uuid::new_v5(&source, member.as_bytes());
@@ -917,7 +918,7 @@ async fn enqueue_turn(
     .await?;
     // Only an actual human input included in this immutable dispatch is an
     // exact parent. Action-followup and peer source IDs are synthetic.
-    if peer_message.is_none()
+    if direct_human_input
         && ctx
             .iter()
             .any(|message| message["message_id"] == json!(source))
@@ -1254,6 +1255,7 @@ pub async fn record_task_result(
                         member,
                         root,
                         Uuid::new_v5(&task, b"action-followup"),
+                        false,
                         None,
                     )
                     .await
@@ -1371,6 +1373,7 @@ pub async fn record_task_result(
                             target,
                             root,
                             Uuid::new_v5(&event, format!("peer:{index}").as_bytes()),
+                            false,
                             Some((&peer.message, o.try_get("ticket_id")?)),
                         )
                         .await

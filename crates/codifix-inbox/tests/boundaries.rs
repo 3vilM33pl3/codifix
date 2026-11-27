@@ -727,6 +727,24 @@ async fn completed_action_returns_bounded_context_and_one_same_root_followup() {
         .await
         .unwrap();
     assert_eq!(turns, 2);
+    let followup_task = f.redeem(&tickets[0]).await;
+    record_task_result(
+        &f.db.pool,
+        followup_task,
+        "completed",
+        None,
+        Some(&json!({"conversation_reply":{"version":1,"reply":"Roadmap ready","actions":[]}})),
+    )
+    .await
+    .unwrap();
+    let detail = f.store.detail(f.human, c.conversation.id).await.unwrap();
+    let followup = detail
+        .messages
+        .iter()
+        .find(|m| m.id == Uuid::new_v5(&followup_task, b"conversation-reply"))
+        .unwrap();
+    assert_eq!(followup.reply_to_message_id, None);
+    assert_eq!(followup.root_id, root.client_message_id);
     f.db.cleanup().await.unwrap();
 }
 #[tokio::test]
