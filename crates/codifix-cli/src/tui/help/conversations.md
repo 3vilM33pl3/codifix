@@ -15,6 +15,7 @@ loading, unavailable, disabled and stale state. Details replace the list.
 ### Agent exchanges
 
 The live transcript shows outgoing messages on the left and incoming messages on the right.
+Each answer appears beside its question. Wrapped text expands the pair, and both columns scroll together. An empty cell means there is no matching message in view.
 New messages appear automatically. Use `/` to choose a peer or clear the
 filter. `PgUp` or `k` scrolls back and pauses following. `End` follows the
 latest messages again. Press `m` for the task list and Enter to inspect one

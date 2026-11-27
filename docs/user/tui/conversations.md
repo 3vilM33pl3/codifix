@@ -15,11 +15,11 @@ exchanges into one live view. It checks for new messages every two seconds
 while the view is open. Earlier pages load in the background. Use `/` to
 filter by an exact peer, or clear the filter to see all enrolled peers.
 
-Outgoing messages appear in the left box and incoming messages in the right. A blue sender header marks outgoing messages and an amber header marks incoming messages. Each header carries the timestamp, with the message body starting on the next line. Automatic receipts appear as notices.
+Outgoing messages appear in the left box and incoming messages in the right. A blue sender header marks outgoing messages and an amber header marks incoming messages. Each header carries the timestamp. A task result sits beside its original request, and each clarification answer sits beside its question. Both bodies start on the same terminal row, even when a sender name wraps. The longer message sets the height for the pair. Messages with no matching question or answer have an empty cell opposite them. Automatic receipts appear as notices.
 Older exchanges show the messages retained in their snapshot. The service may
 truncate an individual exchange's recorded detail.
 
-The view follows the latest message. `PgUp`, `k` or `Home` pauses it while
+The live view orders pairs by their latest message, so a late reply brings its question into view. `PgUp`, `k` or `Home` pauses it while
 you read earlier messages. `End` resumes following. `r` refreshes the view.
 Press `m` for the task list and Enter on a task for its individual transcript.
 There, `m` toggles task IDs, timestamps and status history, and `Esc` returns
@@ -36,6 +36,8 @@ After sign-in, press `r` to load conversations. Select one with `j/k` and press
 `Enter` to inspect its participants, disclosure summaries, messages and task
 cards. `n` reads older messages; `Esc` returns to the list. Scroll with `j/k`,
 `d/u` or `PgUp/PgDn`.
+
+Inbox replies appear beside their recorded parent when both messages are loaded. If a question has several replies, its text appears beside each one. Earlier messages without a recorded parent appear on their own row.
 
 Inbox is personal and area-wide. Changing the selected project does not turn it
 into a project conversation list. Reading messages does not mark them read.
