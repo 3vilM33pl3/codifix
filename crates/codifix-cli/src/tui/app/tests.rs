@@ -3150,3 +3150,163 @@ fn stacked_query_pages_reach_long_answers_and_canonical_evidence() {
         assert_eq!(app.query.query_viewport.detail_scroll.get(), 0);
     }
 }
+
+fn review_target_fixture(app: &mut App) -> Uuid {
+    let item =
+        test_project_memory_list_item("Target preview", MemoryType::Implementation, Utc::now());
+    let target = item.id;
+    app.memories.all_memories = vec![item];
+    app.review.replacement_proposals = vec![codifix_record::ReplacementProposalRecord {
+        id: Uuid::new_v4(),
+        project: app.project.clone(),
+        target_memory_id: target,
+        target_summary: "Target summary".into(),
+        candidate_summary: "Candidate summary".into(),
+        candidate_canonical_text: "Candidate canonical text".into(),
+        candidate_memory_type: MemoryType::Implementation,
+        score: 90,
+        policy: codifix_record::ReplacementPolicy::Balanced,
+        reasons: vec!["Updated evidence".into()],
+        created_at: Utc::now(),
+    }];
+    app.set_active_tab(TabKind::Review);
+    target
+}
+
+#[tokio::test]
+async fn review_target_loads_once_rejects_wrong_identity_and_retries_on_refresh() {
+    let mut app = new_test_app();
+    let target = review_target_fixture(&mut app);
+    let api = super::ApiClient::new(
+        reqwest::Client::new(),
+        serde_json::from_value(serde_json::json!({
+            "service":{"bind_addr":"127.0.0.1:1"},"database":{"url":"postgresql://unused/unused"}
+        }))
+        .unwrap(),
+    );
+    app.request_review_target(&api);
+    let key = app.review.target.key.clone().expect("bound target request");
+    let generation = app.review.target.generation;
+    assert!(app.review.target.loading);
+    app.request_review_target(&api);
+    assert_eq!(
+        app.review.target.generation, generation,
+        "duplicate request skipped"
+    );
+
+    let mut wrong_project = test_memory_detail_with_id("Wrong project text", target);
+    wrong_project.project = "another-project".into();
+    app.apply_review_target(generation, key.clone(), Ok(wrong_project));
+    assert!(app.review.target.detail.is_none());
+    assert!(
+        app.review
+            .target
+            .error
+            .as_ref()
+            .unwrap()
+            .contains("did not match")
+    );
+    app.request_review_target(&api);
+    assert_eq!(
+        app.review.target.generation, generation,
+        "failed attempt waits for refresh"
+    );
+
+    app.begin_refresh(RefreshMode::Full);
+    app.request_review_target(&api);
+    assert!(
+        app.review.target.key.is_none(),
+        "refresh must finish before reading its target"
+    );
+    app.review.target.refreshing = false;
+    app.request_review_target(&api);
+    let refreshed_generation = app.review.target.generation;
+    assert_ne!(generation, refreshed_generation);
+    app.apply_review_target(
+        generation,
+        key.clone(),
+        Ok(test_memory_detail_with_id("Stale text", target)),
+    );
+    assert!(app.review.target.loading);
+    assert!(app.review.target.detail.is_none());
+
+    let mut wrong_version = test_memory_detail_with_id("Wrong version text", target);
+    wrong_version.version_no = 2;
+    app.apply_review_target(refreshed_generation, key.clone(), Ok(wrong_version));
+    assert!(app.review.target.detail.is_none());
+    assert!(app.review.target.error.is_some());
+    app.invalidate_review_target();
+    app.request_review_target(&api);
+    app.apply_review_target(
+        app.review.target.generation,
+        key,
+        Ok(test_memory_detail_with_id("Full canonical target", target)),
+    );
+    assert_eq!(
+        app.review.target.detail.as_ref().unwrap().canonical_text,
+        "Full canonical target"
+    );
+    assert!(app.review.target.error.is_none());
+}
+
+#[tokio::test]
+async fn review_target_ignores_selection_and_tab_stale_completions_and_labels_failure() {
+    let mut app = new_test_app();
+    let target = review_target_fixture(&mut app);
+    let api = super::ApiClient::new(
+        reqwest::Client::new(),
+        serde_json::from_value(serde_json::json!({
+            "service":{"bind_addr":"127.0.0.1:1"},"database":{"url":"postgresql://unused/unused"}
+        }))
+        .unwrap(),
+    );
+    app.request_review_target(&api);
+    let first_key = app.review.target.key.clone().unwrap();
+    let first_generation = app.review.target.generation;
+    // A new proposal identity for the same target must not accept the old completion.
+    app.review.replacement_proposals[0].id = Uuid::new_v4();
+    app.apply_review_target(
+        first_generation,
+        first_key.clone(),
+        Ok(test_memory_detail_with_id("Old proposal result", target)),
+    );
+    assert!(app.review.target.detail.is_none());
+    app.request_review_target(&api);
+    let key = app.review.target.key.clone().unwrap();
+    let generation = app.review.target.generation;
+    app.apply_review_target(generation, key.clone(), Err("test read denied".into()));
+    let mut terminal = Terminal::new(TestBackend::new(120, 34)).unwrap();
+    app.service.health_ok = true;
+    terminal.draw(|frame| super::draw(frame, &app)).unwrap();
+    let buffer = terminal.backend().buffer();
+    let rendered = (0..34)
+        .map(|y| {
+            (0..120)
+                .map(|x| buffer.cell((x, y)).unwrap().symbol())
+                .collect::<String>()
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(rendered.contains("Target preview"));
+    assert!(rendered.contains("test read denied"));
+    assert!(rendered.contains("r refresh retries"));
+
+    app.set_active_tab(TabKind::Memories);
+    app.apply_review_target(
+        generation,
+        key.clone(),
+        Ok(test_memory_detail_with_id("Late result", target)),
+    );
+    assert!(app.review.target.detail.is_none());
+    app.set_active_tab(TabKind::Review);
+    app.request_review_target(&api);
+    app.apply_review_target(
+        generation,
+        key,
+        Ok(test_memory_detail_with_id(
+            "Late result after reopening",
+            target,
+        )),
+    );
+    assert!(app.review.target.detail.is_none());
+}
