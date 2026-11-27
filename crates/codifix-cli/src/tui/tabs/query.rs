@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 use super::super::app::*;
-use super::super::theme::{Theme, themed_block, themed_focus_block};
+use super::super::theme::Theme;
 use super::{TabAction, TabContext, TabRenderContext};
 use crate::commands::memory_ops::SourceKindString;
 use crossterm::event::{Event, KeyCode};
 use ratatui::{
-    layout::{Constraint, Direction, Layout, Position, Rect},
+    layout::{Constraint, Layout, Position, Rect},
     style::{Modifier, Style},
     text::{Line, Span},
     widgets::{Paragraph, Row, Table, Wrap},
@@ -18,17 +18,10 @@ pub(in crate::tui) fn draw_query_tab(
     area: Rect,
 ) {
     let app = ctx.app;
-    let chunks = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([
-            Constraint::Length(3),
-            Constraint::Length(13),
-            Constraint::Min(12),
-        ])
-        .split(area);
+    let chunks = query_layout(area);
     let query_editing = matches!(app.chrome.input_mode, InputMode::Query(_));
     let query_input_area = chunks[0];
-    let query_inner_width = query_input_area.width.saturating_sub(2);
+    let query_inner_width = query_input_area.width;
     let query_input = query_input_display(&current_query_display(app), query_inner_width);
     let query_title = if app.query.query_loading {
         "Question (searching)"
@@ -44,14 +37,14 @@ pub(in crate::tui) fn draw_query_tab(
     };
     let query_box = Paragraph::new(Line::from(Span::styled(query_input.text, query_style)))
         .style(Style::default().bg(Theme::PANEL))
-        .block(themed_focus_block(
+        .block(query_section(
             query_title,
             query_editing || app.query.query_loading,
         ));
     frame.render_widget(query_box, query_input_area);
-    if query_editing && query_input_area.width > 2 && query_input_area.height > 2 {
+    if query_editing && query_input_area.width > 0 && query_input_area.height > 1 {
         frame.set_cursor_position(Position::new(
-            query_input_area.x + 1 + query_input.cursor_col,
+            query_input_area.x + query_input.cursor_col,
             query_input_area.y + 1,
         ));
     }
@@ -118,17 +111,6 @@ pub(in crate::tui) fn draw_query_tab(
     } else if let Some(response) = &app.query.query_response {
         let mut lines = vec![
             Line::from(vec![
-                label_span("Question: "),
-                Span::styled(
-                    if current_query_display(app).trim().is_empty() {
-                        "<empty>".to_string()
-                    } else {
-                        current_query_display(app)
-                    },
-                    Style::default().fg(Theme::TEXT),
-                ),
-            ]),
-            Line::from(vec![
                 label_span("Answer: "),
                 Span::styled(response.answer.clone(), Style::default().fg(Theme::TEXT)),
             ]),
@@ -180,16 +162,12 @@ pub(in crate::tui) fn draw_query_tab(
             response,
             app.query.query_roundtrip_timing,
         ));
-        lines.extend([
-            if let Some(reason) = &response.answer_generation.fallback_reason {
-                Line::from(vec![
-                    label_span("Fallback: "),
-                    Span::styled(reason.clone(), Style::default().fg(Theme::WARNING)),
-                ])
-            } else {
-                Line::from("")
-            },
-        ]);
+        if let Some(reason) = &response.answer_generation.fallback_reason {
+            lines.push(Line::from(vec![
+                label_span("Fallback: "),
+                Span::styled(reason.clone(), Style::default().fg(Theme::WARNING)),
+            ]));
+        }
         lines
     } else {
         vec![
@@ -207,16 +185,15 @@ pub(in crate::tui) fn draw_query_tab(
         ]
     };
 
-    let answer = Paragraph::new(answer_text)
-        .style(Style::default().bg(Theme::PANEL))
-        .wrap(Wrap { trim: false })
-        .block(themed_block("Query Result"));
-    frame.render_widget(answer, chunks[1]);
-
-    let lower = Layout::default()
-        .direction(Direction::Horizontal)
-        .constraints([Constraint::Percentage(50), Constraint::Percentage(50)])
-        .split(chunks[2]);
+    draw_query_text(
+        frame,
+        answer_text,
+        chunks[1],
+        "Answer · F6 focus · PgUp/PgDn scroll",
+        !app.query.query_viewport.detail_focus,
+        &app.query.query_viewport.answer_scroll,
+        &app.query.query_viewport.answer_limit,
+    );
 
     let header = Row::new(["#", "Summary", "Type", "Match", "Score"]).style(
         Style::default()
@@ -244,10 +221,10 @@ pub(in crate::tui) fn draw_query_tab(
         rows,
         [
             Constraint::Length(4),
-            Constraint::Percentage(52),
+            Constraint::Min(8),
             Constraint::Length(13),
             Constraint::Length(10),
-            Constraint::Length(8),
+            Constraint::Length(6),
         ],
     )
     .column_spacing(1)
@@ -258,12 +235,15 @@ pub(in crate::tui) fn draw_query_tab(
             .bg(Theme::SELECTION_BG)
             .add_modifier(Modifier::BOLD),
     )
-    .block(themed_block(format!(
-        "Returned Memories ({})",
-        app.query_results().len()
-    )));
+    .block(query_section(
+        format!(
+            "Ranked evidence ({}) · j/k select",
+            app.query_results().len()
+        ),
+        false,
+    ));
     let mut state = app.query.query_table_state;
-    frame.render_stateful_widget(table, lower[0], &mut state);
+    frame.render_stateful_widget(table, chunks[2], &mut state);
 
     let detail_text = if let Some(result) = app.query_results().get(app.query.query_selected_index)
     {
@@ -302,7 +282,6 @@ pub(in crate::tui) fn draw_query_tab(
                     },
                 ),
             ]),
-            Line::from(""),
             Line::from(vec![section_span("Snippet")]),
             Line::from(Span::styled(
                 result.snippet.clone(),
@@ -310,7 +289,6 @@ pub(in crate::tui) fn draw_query_tab(
             )),
         ];
 
-        lines.push(Line::from(""));
         if let Some(origin) = &result.origin {
             lines.push(Line::from(format!(
                 "Owner copy (read-only): {} | author {} | {}",
@@ -346,7 +324,6 @@ pub(in crate::tui) fn draw_query_tab(
         )));
 
         if !result.score_explanation.is_empty() {
-            lines.push(Line::from(""));
             lines.push(Line::from(vec![section_span("Why It Ranked")]));
             for explanation in &result.score_explanation {
                 lines.push(Line::from(Span::styled(
@@ -357,7 +334,6 @@ pub(in crate::tui) fn draw_query_tab(
         }
 
         if !result.graph_connections.is_empty() {
-            lines.push(Line::from(""));
             lines.push(Line::from(vec![section_span("Graph Connections")]));
             for connection in &result.graph_connections {
                 let mut details = vec![connection.reason.clone(), connection.file_path.clone()];
@@ -379,13 +355,11 @@ pub(in crate::tui) fn draw_query_tab(
         }
 
         if let Some(detail) = &app.query.query_selected_detail {
-            lines.push(Line::from(""));
             lines.push(Line::from(vec![section_span("Canonical Text")]));
             lines.push(Line::from(Span::styled(
                 detail.canonical_text.clone(),
                 Style::default().fg(Theme::TEXT),
             )));
-            lines.push(Line::from(""));
             lines.push(Line::from(vec![section_span("Related Memories")]));
             if detail.related_memories.is_empty() {
                 lines.push(Line::from(Span::styled(
@@ -410,7 +384,6 @@ pub(in crate::tui) fn draw_query_tab(
                 }
             }
         } else if app.query.query_detail_loading {
-            lines.push(Line::from(""));
             lines.push(Line::from(Span::styled(
                 "Loading selected memory detail...",
                 Style::default().fg(Theme::MUTED),
@@ -418,7 +391,6 @@ pub(in crate::tui) fn draw_query_tab(
         }
 
         if !result.sources.is_empty() {
-            lines.push(Line::from(""));
             lines.push(Line::from(vec![section_span("Sources")]));
             for source in &result.sources {
                 let mut parts = vec![source.source_kind.source_kind_string().to_string()];
@@ -443,11 +415,18 @@ pub(in crate::tui) fn draw_query_tab(
         ))]
     };
 
-    let detail = Paragraph::new(detail_text)
-        .style(Style::default().bg(Theme::PANEL))
-        .wrap(Wrap { trim: false })
-        .block(themed_block("Returned Memory Detail"));
-    frame.render_widget(detail, lower[1]);
+    draw_query_text(
+        frame,
+        detail_text,
+        chunks[3],
+        &format!(
+            "Selected evidence · [{}] · F6 focus · PgUp/PgDn scroll",
+            app.query.query_selected_index + 1
+        ),
+        app.query.query_viewport.detail_focus,
+        &app.query.query_viewport.detail_scroll,
+        &app.query.query_viewport.detail_limit,
+    );
 }
 
 pub(in crate::tui) fn update(
@@ -459,6 +438,25 @@ pub(in crate::tui) fn update(
         Event::Key(key) => match key.code {
             KeyCode::Down | KeyCode::Char('j') => move_query_selection(state, 1),
             KeyCode::Up | KeyCode::Char('k') => move_query_selection(state, -1),
+            KeyCode::F(6) => {
+                state.query_viewport.detail_focus = !state.query_viewport.detail_focus;
+                TabAction::Redraw
+            }
+            KeyCode::PageDown | KeyCode::PageUp | KeyCode::Home | KeyCode::End => {
+                let viewport = &state.query_viewport;
+                let (scroll, limit) = if viewport.detail_focus {
+                    (&viewport.detail_scroll, viewport.detail_limit.get())
+                } else {
+                    (&viewport.answer_scroll, viewport.answer_limit.get())
+                };
+                scroll.set(match key.code {
+                    KeyCode::PageDown => scroll.get().saturating_add(8).min(limit),
+                    KeyCode::PageUp => scroll.get().saturating_sub(8),
+                    KeyCode::End => limit,
+                    _ => 0,
+                });
+                TabAction::Redraw
+            }
             _ => TabAction::None,
         },
         _ => TabAction::None,
@@ -481,9 +479,65 @@ fn move_query_selection(state: &mut QueryTabState, delta: isize) -> TabAction {
         return TabAction::None;
     }
 
+    state.query_viewport.detail_scroll.set(0);
     state.query_selected_index = next;
     state.query_table_state.select(Some(next));
     state.query_selected_detail = None;
     state.query_detail_loading = false;
     TabAction::QuerySelectionChanged
+}
+
+/// Compact section headers keep the question and all evidence at full width.
+fn query_section<'a>(title: impl Into<Line<'a>>, focused: bool) -> ratatui::widgets::Block<'a> {
+    ratatui::widgets::Block::default()
+        .borders(ratatui::widgets::Borders::TOP)
+        .border_style(Style::default().fg(Theme::PANEL_ALT).bg(Theme::PANEL_ALT))
+        .title(title)
+        .title_style(
+            Style::default()
+                .fg(if focused {
+                    Theme::ACCENT_STRONG
+                } else {
+                    Theme::ACCENT
+                })
+                .bg(Theme::PANEL_ALT)
+                .add_modifier(Modifier::BOLD),
+        )
+}
+fn query_layout(area: Rect) -> std::rc::Rc<[Rect]> {
+    let answer = if area.height >= 25 { 6 } else { 5 };
+    Layout::vertical([
+        Constraint::Length(2),
+        Constraint::Length(answer),
+        Constraint::Length(5),
+        Constraint::Min(3),
+    ])
+    .split(area)
+}
+fn draw_query_text(
+    frame: &mut ratatui::Frame<'_>,
+    lines: Vec<Line<'static>>,
+    area: Rect,
+    title: &str,
+    focused: bool,
+    scroll: &std::cell::Cell<usize>,
+    limit: &std::cell::Cell<usize>,
+) {
+    let block = query_section(title, focused);
+    let inner = block.inner(area);
+    let paragraph = Paragraph::new(lines.clone()).wrap(Wrap { trim: false });
+    let end = paragraph
+        .line_count(inner.width)
+        .saturating_sub(inner.height as usize);
+    limit.set(end);
+    scroll.set(scroll.get().min(end));
+    let (lines, offset) = query_text_window(lines, inner.width, scroll.get());
+    frame.render_widget(
+        Paragraph::new(lines)
+            .wrap(Wrap { trim: false })
+            .scroll((offset, 0))
+            .block(block)
+            .style(Style::default().bg(Theme::PANEL)),
+        area,
+    );
 }

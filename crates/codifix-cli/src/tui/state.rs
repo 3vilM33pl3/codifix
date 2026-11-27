@@ -115,6 +115,15 @@ pub(super) struct MemoryValidationState {
     pub(in crate::tui) error: Option<String>,
 }
 
+#[derive(Default)]
+pub(in crate::tui) struct QueryViewport {
+    pub(in crate::tui) answer_scroll: std::cell::Cell<usize>,
+    pub(in crate::tui) detail_scroll: std::cell::Cell<usize>,
+    pub(in crate::tui) answer_limit: std::cell::Cell<usize>,
+    pub(in crate::tui) detail_limit: std::cell::Cell<usize>,
+    pub(in crate::tui) detail_focus: bool,
+}
+
 pub(super) struct QueryTabState {
     pub(in crate::tui) query_text: String,
     pub(in crate::tui) query_history: Vec<QueryHistoryEntry>,
@@ -125,6 +134,7 @@ pub(super) struct QueryTabState {
     pub(in crate::tui) query_selected_detail: Option<MemoryEntryResponse>,
     pub(in crate::tui) query_selected_index: usize,
     pub(in crate::tui) query_table_state: TableState,
+    pub(in crate::tui) query_viewport: QueryViewport,
     pub(in crate::tui) query_loading: bool,
     pub(in crate::tui) query_started_at: Option<Instant>,
     pub(in crate::tui) query_pending_question: Option<String>,

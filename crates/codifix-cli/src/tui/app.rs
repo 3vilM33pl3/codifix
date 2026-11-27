@@ -509,6 +509,7 @@ impl App {
                 query_selected_detail: None,
                 query_selected_index: 0,
                 query_table_state,
+                query_viewport: Default::default(),
                 query_loading: false,
                 query_started_at: None,
                 query_pending_question: None,
@@ -2652,6 +2653,7 @@ impl App {
         self.query.query_last_duration_ms = None;
         self.query.query_roundtrip_timing = None;
         self.query.query_selected_detail = None;
+        self.query.query_viewport = Default::default();
         self.query.query_selected_index = 0;
         self.query.query_table_state.select(None);
     }
@@ -2676,6 +2678,7 @@ impl App {
             None
         };
         self.query.query_detail_loading = false;
+        self.query.query_viewport = Default::default();
         self.query.query_selected_index = 0;
         if self.query_results().is_empty() {
             self.query.query_table_state.select(None);
@@ -3041,6 +3044,7 @@ impl App {
             self.query.query_last_duration_ms = None;
             self.query.query_roundtrip_timing = None;
             self.query.query_selected_detail = None;
+            self.query.query_viewport = Default::default();
             self.query.query_selected_index = 0;
             self.query.query_table_state.select(None);
             self.chrome.status_message = "Enter a query before running search.".to_string();
@@ -3090,6 +3094,7 @@ impl App {
                 self.query.query_roundtrip_timing = Some(timing);
                 let response_for_history = response.clone();
                 self.query.query_response = Some(response);
+                self.query.query_viewport = Default::default();
                 self.query.query_selected_index = 0;
                 let mut loaded_initial_detail = None;
                 if self.query_results().is_empty() {

@@ -325,3 +325,21 @@ pub(in crate::tui) fn query_match_span(kind: &QueryMatchKind) -> Span<'static> {
         Style::default().fg(color).add_modifier(Modifier::BOLD),
     )
 }
+
+/// Keep every wrapped line reachable beyond Ratatui's u16 scroll range.
+pub(in crate::tui) fn query_text_window(
+    mut lines: Vec<Line<'static>>,
+    width: u16,
+    mut offset: usize,
+) -> (Vec<Line<'static>>, u16) {
+    let mut skip = 0;
+    while offset > u16::MAX as usize && skip < lines.len() {
+        let height = ratatui::widgets::Paragraph::new(lines[skip].clone())
+            .wrap(ratatui::widgets::Wrap { trim: false })
+            .line_count(width);
+        offset = offset.saturating_sub(height);
+        skip += 1;
+    }
+    lines.drain(..skip);
+    (lines, offset.min(u16::MAX as usize) as u16)
+}
