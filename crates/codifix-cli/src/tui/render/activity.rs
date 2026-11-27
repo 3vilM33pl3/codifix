@@ -89,7 +89,7 @@ pub(in crate::tui) fn recent_activity_lines(app: &App) -> Vec<Line<'static>> {
         .map(|event| {
             Line::from(vec![
                 Span::styled(
-                    format_timestamp_short(activity_recorded_at(event)),
+                    format_timestamp_medium(activity_recorded_at(event)),
                     Style::default().fg(Theme::MUTED),
                 ),
                 Span::raw(" "),
@@ -150,82 +150,16 @@ pub(in crate::tui) fn activity_detail_lines(entry: &ActivityEntry) -> Vec<Line<'
     match entry {
         ActivityEntry::Backend(event) => backend_activity_detail_lines(event),
         ActivityEntry::Query(entry) => {
-            let mut lines = vec![
-                Line::from(vec![
-                    label_span("When: "),
-                    Span::styled(
-                        format_timestamp_full(entry.recorded_at),
-                        Style::default().fg(Theme::TEXT),
-                    ),
-                ]),
-                Line::from(vec![
-                    label_span("Project: "),
-                    Span::styled(entry.project.clone(), Style::default().fg(Theme::TEXT)),
-                ]),
-                Line::from(vec![
-                    label_span("Kind: "),
-                    activity_entry_kind_span(&ActivityEntry::Query(QueryActivityEntry {
-                        recorded_at: entry.recorded_at,
-                        project: entry.project.clone(),
-                        request: entry.request.clone(),
-                        duration_ms: entry.duration_ms,
-                        outcome: entry.outcome.clone(),
-                    })),
-                ]),
-                Line::from(vec![
-                    label_span("Duration: "),
-                    Span::styled(
-                        format!("{} ms", entry.duration_ms),
-                        Style::default().fg(Theme::TEXT),
-                    ),
-                    Span::raw("   "),
-                    label_span("Top K: "),
-                    Span::styled(
-                        entry.request.top_k.to_string(),
-                        Style::default().fg(Theme::TEXT),
-                    ),
-                    Span::raw("   "),
-                    label_span("Min confidence: "),
-                    Span::styled(
-                        entry
-                            .request
-                            .min_confidence
-                            .map(|value| format!("{value:.2}"))
-                            .unwrap_or_else(|| "none".to_string()),
-                        Style::default().fg(Theme::TEXT),
-                    ),
-                ]),
-                Line::from(vec![
-                    label_span("Filters: "),
-                    Span::styled(
-                        format_query_filters(&entry.request.filters),
-                        Style::default().fg(Theme::TEXT),
-                    ),
-                ]),
-                Line::from(vec![
-                    label_span("Roundtrip: "),
-                    Span::styled(
-                        format!("{} ms", entry.duration_ms),
-                        Style::default().fg(Theme::TEXT),
-                    ),
-                ]),
-                Line::from(""),
-                Line::from(vec![section_span("Question")]),
-                Line::from(Span::styled(
-                    entry.request.query.clone(),
-                    Style::default().fg(Theme::TEXT),
-                )),
-                Line::from(""),
-            ];
-
+            let mut lines = vec![Line::from(vec![
+                label_span("Question: "),
+                Span::raw(entry.request.query.clone()),
+            ])];
             match &entry.outcome {
                 QueryLogOutcome::Success(response) => {
-                    lines.push(Line::from(vec![section_span("Answer")]));
-                    lines.push(Line::from(Span::styled(
-                        response.answer.clone(),
-                        Style::default().fg(Theme::TEXT),
-                    )));
-                    lines.push(Line::from(""));
+                    lines.push(Line::from(vec![
+                        label_span("Answer: "),
+                        Span::raw(response.answer.clone()),
+                    ]));
                     lines.push(Line::from(vec![
                         label_span("Confidence: "),
                         Span::styled(
@@ -363,6 +297,32 @@ pub(in crate::tui) fn activity_detail_lines(entry: &ActivityEntry) -> Vec<Line<'
                 }
             }
 
+            lines.extend([
+                Line::from(vec![
+                    label_span("Recorded: "),
+                    Span::raw(format_timestamp_full(entry.recorded_at)),
+                    label_span("   Project: "),
+                    Span::raw(entry.project.clone()),
+                ]),
+                Line::from(vec![
+                    label_span("Roundtrip: "),
+                    Span::raw(format!("{} ms", entry.duration_ms)),
+                    label_span("   Top K: "),
+                    Span::raw(entry.request.top_k.to_string()),
+                    label_span("   Min confidence: "),
+                    Span::raw(
+                        entry
+                            .request
+                            .min_confidence
+                            .map(|v| format!("{v:.2}"))
+                            .unwrap_or_else(|| "none".into()),
+                    ),
+                ]),
+                Line::from(vec![
+                    label_span("Filters: "),
+                    Span::raw(format_query_filters(&entry.request.filters)),
+                ]),
+            ]);
             lines
         }
     }

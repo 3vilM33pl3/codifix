@@ -15,16 +15,6 @@ use codifix_skills::SkillBundleStatus;
 use super::*;
 use crate::tui::theme::Theme;
 
-pub(in crate::tui) fn truncate_for_list(s: &str, max: usize) -> String {
-    if s.chars().count() <= max {
-        s.to_string()
-    } else {
-        let mut out: String = s.chars().take(max.saturating_sub(1)).collect();
-        out.push('…');
-        out
-    }
-}
-
 pub(in crate::tui) fn active_embedding_backend_index(
     snapshot: &codifix_record::EmbeddingBackendsResponse,
 ) -> Option<usize> {
@@ -166,15 +156,6 @@ pub(in crate::tui) fn current_frame_area() -> Option<Rect> {
 
 pub(in crate::tui) fn default_frame_area() -> Rect {
     Rect::new(0, 0, 160, 48)
-}
-
-pub(in crate::tui) fn accent_span(value: impl Into<String>) -> Span<'static> {
-    Span::styled(
-        value.into(),
-        Style::default()
-            .fg(Theme::ACCENT)
-            .add_modifier(Modifier::BOLD),
-    )
 }
 
 pub(in crate::tui) fn label_span(value: impl Into<String>) -> Span<'static> {

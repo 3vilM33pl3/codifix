@@ -30,10 +30,29 @@ pub(in crate::tui) fn draw_activity_tab(
         .activity_events
         .len()
         .clamp(1, (area.height as usize / 3).max(1));
-    let [log_area, detail_area, briefing_area] = Layout::vertical([
+    let selected = app
+        .activity
+        .activity_events
+        .get(app.activity.activity_selected_index);
+    let ranked = match selected {
+        Some(ActivityEntry::Query(entry)) => match &entry.outcome {
+            QueryLogOutcome::Success(response) if !response.results.is_empty() => Some(response),
+            _ => None,
+        },
+        _ => None,
+    };
+    let result_rows = ranked.map_or(0, |response| {
+        response
+            .results
+            .len()
+            .min(if area.height >= 26 { 3 } else { 1 }) as u16
+            + 2
+    });
+    let [log_area, detail_area, briefing_area, results_area] = Layout::vertical([
         Constraint::Length(event_rows as u16 + 2),
         Constraint::Min(3),
         Constraint::Length((briefing_rows + 1).min((area.height as usize / 3).max(2)) as u16),
+        Constraint::Length(result_rows),
     ])
     .areas(area);
     frame.render_widget(
@@ -72,11 +91,44 @@ pub(in crate::tui) fn draw_activity_tab(
     let mut state = app.activity.activity_table_state;
     frame.render_stateful_widget(table, log_area, &mut state);
 
-    let mut detail_lines = if let Some(entry) = app
-        .activity
-        .activity_events
-        .get(app.activity.activity_selected_index)
-    {
+    if let Some(response) = ranked {
+        let rows = response.results.iter().enumerate().map(|(i, result)| {
+            let cited = response
+                .answer_generation
+                .cited_result_numbers
+                .contains(&(i + 1));
+            Row::new(vec![
+                Line::from((i + 1).to_string()),
+                Line::from(result.summary.as_str()),
+                Line::from(format!("{:.2}", result.score)),
+                Line::from(Span::styled(
+                    if cited { "yes" } else { "no" },
+                    Style::default().fg(if cited { Theme::SUCCESS } else { Theme::MUTED }),
+                )),
+            ])
+        });
+        frame.render_widget(
+            Table::new(
+                rows,
+                [
+                    Constraint::Length(4),
+                    Constraint::Fill(1),
+                    Constraint::Length(6),
+                    Constraint::Length(5),
+                ],
+            )
+            .header(
+                Row::new(["Rank", "Returned memory", "Score", "Cited"])
+                    .style(Style::default().fg(Theme::TITLE)),
+            )
+            .block(section_bar(
+                format!("Returned memories · {}", response.results.len()),
+                false,
+            )),
+            results_area,
+        );
+    }
+    let mut detail_lines = if let Some(entry) = selected {
         activity_detail_lines(entry)
     } else {
         vec![Line::from(Span::styled(
