@@ -150,7 +150,11 @@ pub(in crate::tui) fn draw(frame: &mut ratatui::Frame<'_>, app: &App, area: Rect
         navigation.to_owned()
     };
     let scope = vec![
-        line(format!("Area {area_name} | project {}", app.project)),
+        line(format!(
+            "Area {area_name} | project {} | peer {}",
+            app.project,
+            state.peer.as_deref().unwrap_or("all")
+        )),
         line(status),
     ];
     frame.render_widget(
@@ -389,17 +393,12 @@ pub(super) fn exchange_lines(state: &ConversationsState) -> Vec<Line<'static>> {
         {
             let (from, to) = participants(state, exchange);
             lines.push(line(format!(
-                "{} {}",
+                "{} {} · {from} → {to} · {} · {}",
                 if i == state.selected { ">" } else { " " },
-                exchange.objective
+                exchange.created_at.to_rfc3339(),
+                exchange.status.replace('_', " "),
+                plain(&exchange.objective).replace('\n', " ")
             )));
-            lines.push(
-                line(format!(
-                    "  {from} → {to} · {}",
-                    exchange.status.replace('_', " ")
-                ))
-                .style(Style::default().fg(Theme::MUTED)),
-            );
         }
     } else {
         lines.extend(companion_lines(state));
