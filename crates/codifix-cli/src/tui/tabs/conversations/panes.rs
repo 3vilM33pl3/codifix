@@ -255,9 +255,33 @@ struct TranscriptLayout {
     notice: Rect,
     columns: [Rect; 2],
     inner: [Rect; 2],
-    heights: Vec<usize>,
+    turns: Vec<TurnLayout>,
     message_limit: usize,
     notice_limit: usize,
+}
+
+struct TurnLayout {
+    height: usize,
+    header_padding: [usize; 2],
+}
+
+impl TurnLayout {
+    fn measure(turn: &Turn, inner: &[Rect; 2]) -> Self {
+        let measure = |lines: &[Line<'static>], width| match lines.split_first() {
+            Some((header, body)) => (
+                wrapped_height(std::slice::from_ref(header), width),
+                wrapped_height(body, width),
+            ),
+            None => (0, 0),
+        };
+        let (left_header, left_body) = measure(&turn.outgoing, inner[0].width);
+        let (right_header, right_body) = measure(&turn.incoming, inner[1].width);
+        let header = left_header.max(right_header);
+        Self {
+            height: header + left_body.max(right_body),
+            header_padding: [header - left_header, header - right_header],
+        }
+    }
 }
 
 impl Panes {
@@ -271,16 +295,14 @@ impl Panes {
         .areas(area);
         let columns = Layout::horizontal([Constraint::Fill(1); 2]).areas(body);
         let inner = columns.map(|column| themed_block("").inner(column));
-        let heights: Vec<usize> = self
+        let turns: Vec<_> = self
             .turns
             .iter()
-            .map(|turn| {
-                wrapped_height(&turn.outgoing, inner[0].width)
-                    .max(wrapped_height(&turn.incoming, inner[1].width))
-            })
+            .map(|turn| TurnLayout::measure(turn, &inner))
             .collect();
-        let message_limit = heights
+        let message_limit = turns
             .iter()
+            .map(|turn| turn.height)
             .sum::<usize>()
             .saturating_sub(usize::from(inner[0].height));
         let notice_limit =
@@ -289,7 +311,7 @@ impl Panes {
             notice,
             columns,
             inner,
-            heights,
+            turns,
             message_limit,
             notice_limit,
         }
@@ -360,7 +382,8 @@ pub(super) fn draw(frame: &mut ratatui::Frame<'_>, panes: Panes, area: Rect, off
     let mut skip = offset.min(layout.message_limit);
     let mut y = layout.inner[0].y;
     let bottom = layout.inner[0].bottom();
-    for (turn, height) in panes.turns.into_iter().zip(layout.heights) {
+    for (turn, measured) in panes.turns.into_iter().zip(layout.turns) {
+        let height = measured.height;
         if skip >= height {
             skip -= height;
             continue;
@@ -369,7 +392,15 @@ pub(super) fn draw(frame: &mut ratatui::Frame<'_>, panes: Panes, area: Rect, off
         if visible == 0 {
             break;
         }
-        for (lines, inner) in [turn.outgoing, turn.incoming].into_iter().zip(layout.inner) {
+        for ((mut lines, inner), padding) in [turn.outgoing, turn.incoming]
+            .into_iter()
+            .zip(layout.inner)
+            .zip(measured.header_padding)
+        {
+            if lines.is_empty() {
+                continue;
+            }
+            lines.splice(1..1, std::iter::repeat_with(Line::default).take(padding));
             draw_lines(
                 frame,
                 lines,

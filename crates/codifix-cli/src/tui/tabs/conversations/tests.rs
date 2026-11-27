@@ -801,3 +801,104 @@ async fn escape_leaves_companion_focus_before_shell_navigation() {
     assert!(!app.watchers.companion_focus);
     assert!(!app.conversations_key(KeyEvent::from(KeyCode::Esc), &api));
 }
+
+/// Capture physical rows, keeping the two terminal columns distinct.
+fn paired_screen(
+    state: &ConversationsState,
+    live: bool,
+    width: u16,
+    height: u16,
+    scroll: usize,
+) -> Vec<[String; 2]> {
+    let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+    terminal
+        .draw(|frame| panes::draw(frame, panes::agent(state, live), frame.area(), scroll))
+        .unwrap();
+    let buffer = terminal.backend().buffer();
+    (0..height)
+        .map(|y| {
+            [0..width / 2, width / 2..width].map(|xs| xs.map(|x| buffer[(x, y)].symbol()).collect())
+        })
+        .collect()
+}
+
+#[test]
+fn interleaved_replies_share_body_baselines_after_wrap_resize_and_scroll() {
+    let mut s = state();
+    let long = format!("A-QUESTION {} A-END", "several wrapped words ".repeat(7));
+    let mut a = live_item(
+        1,
+        "outgoing",
+        &[(1, "request", &long), (9, "result", "A-RESULT")],
+    );
+    let mut b = live_item(
+        2,
+        "incoming",
+        &[(2, "request", "B-QUESTION"), (6, "result", "B-RESULT")],
+    );
+    // Both tasks involve the same peer. Its long name wraps the header on only one side.
+    a.exchange.peer = "a peer with a lengthy display name".repeat(2);
+    b.exchange.peer = a.exchange.peer.clone();
+    let c = live_item(3, "outgoing", &[(7, "request", "PENDING")]);
+    let d = live_item(4, "outgoing", &[(8, "result", "ORPHAN")]);
+    s.live.accept(batch(vec![d, a, c, b], None), None);
+    for width in [80, 95, 120] {
+        let screen = paired_screen(&s, true, width, 50, 0);
+        let find = |term: &str, col: usize| {
+            screen
+                .iter()
+                .position(|row| row[col].contains(term))
+                .unwrap()
+        };
+        assert_eq!(find("A-QUESTION", 0), find("A-RESULT", 1));
+        assert_eq!(find("B-RESULT", 0), find("B-QUESTION", 1));
+        assert!(find("A-END", 0) > find("A-RESULT", 1));
+        assert!(
+            screen[find("PENDING", 0)][1]
+                .trim_matches(['│', ' '])
+                .is_empty()
+        );
+        assert!(
+            screen[find("ORPHAN", 1)][0]
+                .trim_matches(['│', ' '])
+                .is_empty()
+        );
+        // Start a small viewport one physical line above the A pair's bodies.
+        let offset = find("A-QUESTION", 0).saturating_sub(3);
+        let clipped = paired_screen(&s, true, width, 6, offset);
+        assert!(
+            clipped
+                .iter()
+                .any(|r| r[0].contains("A-QUESTION") && r[1].contains("A-RESULT"))
+        );
+    }
+}
+
+#[test]
+fn clarification_rounds_and_task_result_each_align_with_their_question() {
+    let mut s = state();
+    s.detail = Some(live_item(
+        1,
+        "incoming",
+        &[
+            (1, "request", "MAIN"),
+            (2, "clarification", "SUPERSEDED"),
+            (3, "clarification", "FIRST"),
+            (4, "answer", "ONE"),
+            (5, "clarification", "SECOND"),
+            (6, "answer", "TWO"),
+            (7, "result", "FINAL"),
+        ],
+    ));
+    let rows = paired_screen(&s, false, 80, 30, 0);
+    for (left, right) in [("FINAL", "MAIN"), ("FIRST", "ONE"), ("SECOND", "TWO")] {
+        assert!(
+            rows.iter()
+                .any(|r| r[0].contains(left) && r[1].contains(right))
+        );
+    }
+    assert!(
+        rows.iter()
+            .any(|r| r[0].contains("SUPERSEDED") && r[1].trim_matches(['│', ' ']).is_empty())
+    );
+}
