@@ -171,13 +171,13 @@ pub(in crate::tui) fn draw(frame: &mut ratatui::Frame<'_>, app: &App, area: Rect
         && state.inbox.signed_in()
     {
         let panes = super::panes::inbox(state);
-        let offset = usize::from(state.inbox.scroll).min(panes.limit(chunks[1]));
+        let offset = usize::from(state.inbox.scroll);
         super::panes::draw(frame, panes, chunks[1], offset);
         return;
     }
     if !state.my_inbox && state.detail.is_some() && !state.exchange_metadata {
         let panes = super::panes::agent(state, false);
-        let offset = usize::from(state.scroll).min(panes.limit(chunks[1]));
+        let offset = usize::from(state.scroll);
         super::panes::draw(frame, panes, chunks[1], offset);
         return;
     }
@@ -219,11 +219,10 @@ pub(in crate::tui) fn draw(frame: &mut ratatui::Frame<'_>, app: &App, area: Rect
 }
 fn draw_live(frame: &mut ratatui::Frame<'_>, state: &ConversationsState, area: Rect) {
     let panes = super::panes::agent(state, true);
-    let limit = panes.limit(area);
     let offset = if state.live.paused() {
-        state.live.scroll.min(limit)
+        state.live.scroll
     } else {
-        limit
+        usize::MAX
     };
     super::panes::draw(frame, panes, area, offset);
 }

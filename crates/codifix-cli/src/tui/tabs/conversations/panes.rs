@@ -12,10 +12,27 @@ use ratatui::{
 
 #[derive(Default)]
 pub(super) struct Panes {
-    pub outgoing: Vec<Line<'static>>,
-    pub incoming: Vec<Line<'static>>,
+    pub(super) turns: Vec<Turn>,
     pub notices: Vec<Line<'static>>,
 }
+#[derive(Default)]
+pub(super) struct Turn {
+    pub(super) outgoing: Vec<Line<'static>>,
+    pub(super) incoming: Vec<Line<'static>>,
+}
+impl Turn {
+    fn column(&mut self, incoming: bool) -> &mut Vec<Line<'static>> {
+        if incoming {
+            &mut self.incoming
+        } else {
+            &mut self.outgoing
+        }
+    }
+}
+
+// Sequence is authoritative within an exchange. Timestamps are only used to
+// merge already-paired turns into the live view.
+type EventOrder = (chrono::DateTime<chrono::Utc>, uuid::Uuid, i64);
 const OUTGOING: Color = Color::Rgb(129, 203, 255);
 const INCOMING: Color = Color::Rgb(255, 203, 137);
 
@@ -44,85 +61,99 @@ fn message_rows(speaker: &str, metadata: String, body: &str, accent: Color) -> V
         .collect()
 }
 
-impl Panes {
-    fn exchange<'a>(
-        &mut self,
-        state: &ConversationsState,
-        detail: &ExchangeDetail,
-        events: impl IntoIterator<Item = &'a codifix_record::agency_observation::ExchangeEvent>,
-    ) {
-        let (initiator, responder) = participants(state, &detail.exchange);
-        for event in events {
-            let (kind, body) = transcript_event(detail, event);
-            if !visible_event(kind, body) {
-                continue;
+fn exchange_turns(
+    state: &ConversationsState,
+    detail: &ExchangeDetail,
+    turns: &mut Vec<(EventOrder, Turn)>,
+    notices: &mut Vec<(EventOrder, Line<'static>)>,
+) {
+    let (initiator, responder) = participants(state, &detail.exchange);
+    let mut request = None;
+    let mut clarification = None;
+    for event in &detail.events {
+        let order = (event.recorded_at, detail.exchange.task_id, event.sequence);
+        let (kind, body) = transcript_event(detail, event);
+        // A replacement question supersedes a previous open clarification,
+        // even if its text is suppressed as a machine notice.
+        let parent: Option<usize> = match kind {
+            "request" => {
+                request = None;
+                clarification = None;
+                None
             }
-            if let Some(notice) = recorded_notice(kind, body) {
-                self.notices.push(Line::from(format!(
-                    "{} · {}",
-                    event.recorded_at.to_rfc3339(),
-                    notice
-                )));
-                continue;
+            "clarification" => {
+                clarification = None;
+                None
             }
-            if kind == "snapshot" {
-                self.notices.extend(message_rows(
-                    "Snapshot",
-                    "speaker unknown".into(),
-                    body,
-                    Theme::MUTED,
-                ));
-                continue;
-            }
-            let request_side = matches!(kind, "request" | "answer");
-            let incoming = if request_side {
-                detail.exchange.direction == "incoming"
-            } else {
-                detail.exchange.direction != "incoming"
-            };
-            let speaker = if request_side { initiator } else { responder };
-            let timestamp = if detail.exchange.journal_available {
-                event
-                    .recorded_at
-                    .to_rfc3339_opts(chrono::SecondsFormat::AutoSi, true)
-                    .replace('T', " ")
-            } else {
-                "retained · time unknown".into()
-            };
-            let rows = message_rows(
-                speaker,
-                timestamp,
-                body,
-                if incoming { INCOMING } else { OUTGOING },
+            "result" => request,
+            "answer" => clarification.take(),
+            _ => None,
+        };
+        if !visible_event(kind, body) {
+            continue;
+        }
+        if let Some(notice) = recorded_notice(kind, body) {
+            notices.push((
+                order,
+                line(format!("{} · {notice}", event.recorded_at.to_rfc3339())),
+            ));
+            continue;
+        }
+        if kind == "snapshot" {
+            notices.extend(
+                message_rows("Snapshot", "speaker unknown".into(), body, Theme::MUTED)
+                    .into_iter()
+                    .map(|row| (order, row)),
             );
-            if incoming {
-                self.incoming.extend(rows);
-            } else {
-                self.outgoing.extend(rows);
+            continue;
+        }
+        let initiating_side = matches!(kind, "request" | "answer");
+        let incoming = (detail.exchange.direction == "incoming") == initiating_side;
+        let speaker = if initiating_side {
+            initiator
+        } else {
+            responder
+        };
+        let timestamp = if detail.exchange.journal_available {
+            event
+                .recorded_at
+                .to_rfc3339_opts(chrono::SecondsFormat::AutoSi, true)
+                .replace('T', " ")
+        } else {
+            "retained · time unknown".into()
+        };
+        let message = message_rows(
+            speaker,
+            timestamp,
+            body,
+            if incoming { INCOMING } else { OUTGOING },
+        );
+        if let Some(i) = parent {
+            if turns[i].1.column(incoming).is_empty() {
+                *turns[i].1.column(incoming) = message;
+                turns[i].0 = order;
+                continue;
             }
+            // A revised result answers the same original request.
+            let question = turns[i].1.column(!incoming).clone();
+            let mut turn = Turn::default();
+            *turn.column(!incoming) = question;
+            *turn.column(incoming) = message;
+            turns.push((order, turn));
+        } else {
+            let idx = turns.len();
+            match kind {
+                "request" => request = Some(idx),
+                "clarification" => clarification = Some(idx),
+                _ => {}
+            }
+            let mut turn = Turn::default();
+            *turn.column(incoming) = message;
+            turns.push((order, turn));
         }
     }
-    pub fn limit(&self, area: Rect) -> usize {
-        let (notice, panes) = regions(area, self.notices.len());
-        let notes_limit = Paragraph::new(self.notices.clone())
-            .wrap(Wrap { trim: false })
-            .line_count(notice.width)
-            .saturating_sub(notice.height as usize);
-        [&self.outgoing, &self.incoming]
-            .into_iter()
-            .zip(panes.iter())
-            .map(|(rows, area)| {
-                let inner = crate::tui::theme::themed_block("").inner(*area);
-                Paragraph::new(rows.clone())
-                    .wrap(Wrap { trim: false })
-                    .line_count(inner.width)
-                    .saturating_sub(inner.height as usize)
-            })
-            .max()
-            .unwrap_or(0)
-            .max(notes_limit)
-    }
 }
+
 pub(super) fn agent(state: &ConversationsState, live: bool) -> Panes {
     let mut panes = Panes::default();
     if !state.can_observe() {
@@ -139,21 +170,19 @@ pub(super) fn agent(state: &ConversationsState, live: bool) -> Panes {
             "Companion unavailable; retained observations may be stale.",
         ));
     }
+    let mut turns = Vec::new();
+    let mut notices = Vec::new();
     if live {
         if !state.live.loaded {
             panes.notices.push(line("Loading the conversation…"));
         }
-        let mut events = state
-            .live
-            .visible()
-            .flat_map(|detail| detail.events.iter().map(move |event| (detail, event)))
-            .collect::<Vec<_>>();
-        events.sort_by_key(|(detail, event)| {
-            (event.recorded_at, event.sequence, detail.exchange.task_id)
-        });
-        for (detail, event) in events {
-            panes.exchange(state, detail, std::iter::once(event));
+        for detail in state.live.visible() {
+            exchange_turns(state, detail, &mut turns, &mut notices);
         }
+        // A late reply brings its own question to the live tail. Pausing
+        // freezes the underlying exchange snapshot as before.
+        turns.sort_by_key(|(order, _)| *order);
+        notices.sort_by_key(|(order, _)| *order);
         if state.live.visible().any(|detail| detail.events_truncated) {
             panes.notices.push(line(
                 "Some exchanges exceed the service's retained detail limit.",
@@ -168,13 +197,17 @@ pub(super) fn agent(state: &ConversationsState, live: bool) -> Panes {
         panes
             .notices
             .push(line("m details · Esc tasks · j/k PgUp/PgDn scroll"));
-        panes.exchange(state, detail, &detail.events);
+        exchange_turns(state, detail, &mut turns, &mut notices);
         if detail.events_truncated {
             panes.notices.push(line(
                 "Service detail limit reached; some events are unavailable.",
             ));
         }
     }
+    panes
+        .notices
+        .extend(notices.into_iter().map(|(_, line)| line));
+    panes.turns = turns.into_iter().map(|(_, turn)| turn).collect();
     panes
 }
 pub(super) fn inbox(state: &ConversationsState) -> Panes {
@@ -221,9 +254,10 @@ pub(super) fn inbox(state: &ConversationsState) -> Panes {
                 } else {
                     "unknown participant"
                 });
+            let mut turn = Turn::default();
             let (column, accent) = match role.as_str() {
-                "human" => (&mut panes.outgoing, OUTGOING),
-                "specialist" => (&mut panes.incoming, INCOMING),
+                "human" => (&mut turn.outgoing, OUTGOING),
+                "specialist" => (&mut turn.incoming, INCOMING),
                 _ => (&mut panes.notices, Theme::MUTED),
             };
             column.extend(message_rows(
@@ -240,68 +274,141 @@ pub(super) fn inbox(state: &ConversationsState) -> Panes {
                     .unwrap_or("unknown"),
                 accent,
             ));
+            if !turn.outgoing.is_empty() || !turn.incoming.is_empty() {
+                panes.turns.push(turn);
+            }
         }
     }
     panes
 }
-fn regions(area: Rect, notices: usize) -> (Rect, std::rc::Rc<[Rect]>) {
-    let chunks = Layout::vertical([
-        Constraint::Length(if notices == 0 {
-            0
-        } else {
-            2.min(area.height.saturating_sub(4))
-        }),
-        Constraint::Min(0),
-    ])
-    .split(area);
-    (
-        chunks[0],
-        Layout::horizontal([Constraint::Percentage(50), Constraint::Percentage(50)])
-            .split(chunks[1]),
-    )
+struct TranscriptLayout {
+    notice: Rect,
+    columns: [Rect; 2],
+    inner: [Rect; 2],
+    heights: Vec<usize>,
+    message_limit: usize,
+    notice_limit: usize,
+}
+
+impl Panes {
+    fn layout(&self, area: Rect) -> TranscriptLayout {
+        let [notice, body] = Layout::vertical([
+            Constraint::Length(
+                (self.notices.len().min(2) as u16).min(area.height.saturating_sub(4)),
+            ),
+            Constraint::Min(0),
+        ])
+        .areas(area);
+        let columns = Layout::horizontal([Constraint::Fill(1); 2]).areas(body);
+        let inner = columns.map(|column| themed_block("").inner(column));
+        let heights: Vec<usize> = self
+            .turns
+            .iter()
+            .map(|turn| {
+                wrapped_height(&turn.outgoing, inner[0].width)
+                    .max(wrapped_height(&turn.incoming, inner[1].width))
+            })
+            .collect();
+        let message_limit = heights
+            .iter()
+            .sum::<usize>()
+            .saturating_sub(usize::from(inner[0].height));
+        let notice_limit =
+            wrapped_height(&self.notices, notice.width).saturating_sub(usize::from(notice.height));
+        TranscriptLayout {
+            notice,
+            columns,
+            inner,
+            heights,
+            message_limit,
+            notice_limit,
+        }
+    }
+    pub fn limit(&self, area: Rect) -> usize {
+        let layout = self.layout(area);
+        layout.notice_limit.max(layout.message_limit)
+    }
+}
+fn wrapped_height(lines: &[Line<'static>], width: u16) -> usize {
+    lines
+        .iter()
+        .map(|line| {
+            Paragraph::new(line.clone())
+                .wrap(Wrap { trim: false })
+                .line_count(width)
+        })
+        .sum()
+}
+fn draw_lines(
+    frame: &mut ratatui::Frame<'_>,
+    lines: Vec<Line<'static>>,
+    area: Rect,
+    offset: usize,
+    color: Color,
+) {
+    if area.is_empty() || lines.is_empty() {
+        return;
+    }
+    let (lines, offset) = live_window(lines, area.width, offset);
+    frame.render_widget(
+        Paragraph::new(lines)
+            .style(Style::default().fg(color))
+            .wrap(Wrap { trim: false })
+            .scroll((offset, 0)),
+        area,
+    );
 }
 pub(super) fn draw(frame: &mut ratatui::Frame<'_>, panes: Panes, area: Rect, offset: usize) {
-    let (notice, columns) = regions(area, panes.notices.len());
-    // Context scroll shares the same offset as messages so disclosures and task cards remain reachable.
-    let notes_limit = Paragraph::new(panes.notices.clone())
-        .wrap(Wrap { trim: false })
-        .line_count(notice.width)
-        .saturating_sub(notice.height as usize);
-    let (notes, note_offset) = live_window(panes.notices, notice.width, offset.min(notes_limit));
-    frame.render_widget(
-        Paragraph::new(notes)
-            .style(Style::default().fg(Theme::MUTED))
-            .wrap(Wrap { trim: false })
-            .scroll((note_offset, 0)),
-        notice,
+    let layout = panes.layout(area);
+    draw_lines(
+        frame,
+        panes.notices,
+        layout.notice,
+        offset.min(layout.notice_limit),
+        Theme::MUTED,
     );
-    for (rows, title, accent, column) in [
-        (panes.outgoing, "Outgoing · from here", OUTGOING, columns[0]),
-        (panes.incoming, "Incoming · to here", INCOMING, columns[1]),
+    for (title, color, column) in [
+        ("Outgoing · from here", OUTGOING, layout.columns[0]),
+        ("Incoming · to here", INCOMING, layout.columns[1]),
     ] {
-        let block = themed_block(title)
-            .border_style(Style::default().fg(accent))
-            .title_style(Style::default().fg(accent).add_modifier(Modifier::BOLD));
-        let inner = block.inner(column);
-        let rows = if rows.is_empty() {
-            vec![Line::styled(
-                "No messages",
-                Style::default().fg(Theme::MUTED),
-            )]
-        } else {
-            rows
-        };
-        let limit = Paragraph::new(rows.clone())
-            .wrap(Wrap { trim: false })
-            .line_count(inner.width)
-            .saturating_sub(inner.height as usize);
-        let (rows, offset) = live_window(rows, inner.width, offset.min(limit));
         frame.render_widget(
-            Paragraph::new(rows)
-                .wrap(Wrap { trim: false })
-                .scroll((offset, 0))
-                .block(block),
+            themed_block(title)
+                .border_style(Style::default().fg(color))
+                .title_style(Style::default().fg(color).add_modifier(Modifier::BOLD)),
             column,
         );
+    }
+    if panes.turns.is_empty() {
+        for column in layout.inner {
+            frame.render_widget(
+                Paragraph::new("No messages").style(Style::default().fg(Theme::MUTED)),
+                column,
+            );
+        }
+        return;
+    }
+    let mut skip = offset.min(layout.message_limit);
+    let mut y = layout.inner[0].y;
+    let bottom = layout.inner[0].bottom();
+    for (turn, height) in panes.turns.into_iter().zip(layout.heights) {
+        if skip >= height {
+            skip -= height;
+            continue;
+        }
+        let visible = (height - skip).min(usize::from(bottom - y)) as u16;
+        if visible == 0 {
+            break;
+        }
+        for (lines, inner) in [turn.outgoing, turn.incoming].into_iter().zip(layout.inner) {
+            draw_lines(
+                frame,
+                lines,
+                Rect::new(inner.x, y, inner.width, visible),
+                skip,
+                Theme::TEXT,
+            );
+        }
+        y += visible;
+        skip = 0;
     }
 }

@@ -599,14 +599,16 @@ fn directional_panes_follow_actual_sender_and_keep_timestamp_and_identity() {
         ));
         let view = panes::agent(&s, false);
         let outgoing = view
-            .outgoing
+            .turns
             .iter()
+            .flat_map(|turn| &turn.outgoing)
             .map(ToString::to_string)
             .collect::<Vec<_>>()
             .join("\n");
         let incoming = view
-            .incoming
+            .turns
             .iter()
+            .flat_map(|turn| &turn.incoming)
             .map(ToString::to_string)
             .collect::<Vec<_>>()
             .join("\n");
@@ -704,7 +706,10 @@ fn directional_panes_reach_long_tails_at_approved_viewport_sizes() {
             assert!(text.contains("FINAL_REPLY"));
             assert!(text.contains("Outgoing"));
             assert!(text.contains("Incoming"));
-            assert!(text.contains("Question"));
+            assert!(
+                !text.contains("Question"),
+                "the short question must scroll with the reply"
+            );
         }
     }
 }
@@ -714,7 +719,7 @@ fn directional_inbox_hides_retained_detail_without_human_session() {
     let mut s = state();
     s.inbox.detail = Some(json!({"messages":[{"role":"human","body":"private sentinel"}]}));
     let view = panes::inbox(&s);
-    assert!(view.outgoing.is_empty() && view.incoming.is_empty());
+    assert!(view.turns.is_empty());
     assert!(
         !view
             .notices
@@ -752,13 +757,15 @@ fn directional_messages_preserve_newlines_and_code_indentation() {
     ));
     let view = panes::agent(&s, false);
     let outgoing = view
-        .outgoing
+        .turns
         .iter()
+        .flat_map(|turn| &turn.outgoing)
         .map(ToString::to_string)
         .collect::<Vec<_>>();
     let incoming = view
-        .incoming
+        .turns
         .iter()
+        .flat_map(|turn| &turn.incoming)
         .map(ToString::to_string)
         .collect::<Vec<_>>();
     assert_eq!(
