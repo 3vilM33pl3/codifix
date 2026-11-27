@@ -619,7 +619,7 @@ fn directional_panes_follow_actual_sender_and_keep_timestamp_and_identity() {
         };
         assert!(request.contains("Question") && request.contains("Details"));
         assert!(reply.contains("Clarify") && reply.contains("Reply"));
-        assert!(request.contains("1970-01-01T00:00:01+00:00"));
+        assert!(request.contains("1970-01-01 00:00:01Z"));
     }
 }
 
@@ -712,9 +712,12 @@ fn directional_messages_preserve_newlines_and_code_indentation() {
         .collect::<Vec<_>>();
     assert_eq!(
         &outgoing[1..],
-        &["  nested:", "    enabled: true", "", "end�"]
+        &["Config:", "  nested:", "    enabled: true", "", "end�"]
     );
-    assert_eq!(&incoming[1..], &["    if ready:", "        return True"]);
+    assert_eq!(
+        &incoming[1..],
+        &["Code:", "    if ready:", "        return True"]
+    );
 }
 
 #[tokio::test]

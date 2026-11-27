@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Direction is relative to this area (or the signed-in human), never model role.
 use super::{ConversationsState, render::*};
+use crate::tui::theme::{Theme, themed_block};
 use codifix_record::agency_observation::ExchangeDetail;
 use ratatui::{
     layout::{Constraint, Layout, Rect},
-    text::Line,
+    style::{Color, Modifier, Style},
+    text::{Line, Span},
     widgets::{Paragraph, Wrap},
 };
 
@@ -14,18 +16,34 @@ pub(super) struct Panes {
     pub incoming: Vec<Line<'static>>,
     pub notices: Vec<Line<'static>>,
 }
+const OUTGOING: Color = Color::Rgb(129, 203, 255);
+const INCOMING: Color = Color::Rgb(255, 203, 137);
+
 fn compact(text: &str) -> String {
     plain(text).split_whitespace().collect::<Vec<_>>().join(" ")
 }
 /// Flatten only labels. Message bodies retain line breaks and indentation.
-fn message_rows(header: String, body: &str) -> Vec<Line<'static>> {
+fn message_rows(speaker: &str, metadata: String, body: &str, accent: Color) -> Vec<Line<'static>> {
+    let header = Line::from(vec![
+        Span::styled(
+            compact(speaker),
+            Style::default().fg(accent).add_modifier(Modifier::BOLD),
+        ),
+        Span::styled(
+            format!("  {}", compact(&metadata)),
+            Style::default().fg(Theme::MUTED),
+        ),
+    ])
+    .style(Style::default().bg(Theme::PANEL_ALT));
     let text = plain(&body.replace('\t', "    "));
-    let mut rows = text.split('\n');
-    let first = rows.next().unwrap_or_default();
-    std::iter::once(Line::from(format!("{header} · {first}")))
-        .chain(rows.map(|row| Line::from(row.to_owned())))
+    std::iter::once(header)
+        .chain(
+            text.split('\n')
+                .map(|row| Line::styled(row.to_owned(), Style::default().fg(Theme::TEXT))),
+        )
         .collect()
 }
+
 impl Panes {
     fn exchange<'a>(
         &mut self,
@@ -48,8 +66,12 @@ impl Panes {
                 continue;
             }
             if kind == "snapshot" {
-                self.notices
-                    .extend(message_rows("Snapshot · speaker unknown".into(), body));
+                self.notices.extend(message_rows(
+                    "Snapshot",
+                    "speaker unknown".into(),
+                    body,
+                    Theme::MUTED,
+                ));
                 continue;
             }
             let request_side = matches!(kind, "request" | "answer");
@@ -60,11 +82,19 @@ impl Panes {
             };
             let speaker = if request_side { initiator } else { responder };
             let timestamp = if detail.exchange.journal_available {
-                event.recorded_at.to_rfc3339()
+                event
+                    .recorded_at
+                    .to_rfc3339_opts(chrono::SecondsFormat::AutoSi, true)
+                    .replace('T', " ")
             } else {
                 "retained · time unknown".into()
             };
-            let rows = message_rows(format!("{timestamp} · {}", compact(speaker)), body);
+            let rows = message_rows(
+                speaker,
+                timestamp,
+                body,
+                if incoming { INCOMING } else { OUTGOING },
+            );
             if incoming {
                 self.incoming.extend(rows);
             } else {
@@ -191,26 +221,25 @@ pub(super) fn inbox(state: &ConversationsState) -> Panes {
                 } else {
                     "unknown participant"
                 });
-            let rows = message_rows(
+            let (column, accent) = match role.as_str() {
+                "human" => (&mut panes.outgoing, OUTGOING),
+                "specialist" => (&mut panes.incoming, INCOMING),
+                _ => (&mut panes.notices, Theme::MUTED),
+            };
+            column.extend(message_rows(
+                speaker,
                 format!(
-                    "{} · #{} {} · {}",
+                    "{} · #{} · {}",
                     value(message, "created_at"),
                     value(message, "sequence"),
-                    compact(speaker),
                     value(message, "delivery")
                 ),
                 message
                     .get("body")
                     .and_then(serde_json::Value::as_str)
                     .unwrap_or("unknown"),
-            );
-            if role == "human" {
-                panes.outgoing.extend(rows);
-            } else if role == "specialist" {
-                panes.incoming.extend(rows);
-            } else {
-                panes.notices.extend(rows);
-            }
+                accent,
+            ));
         }
     }
     panes
@@ -241,18 +270,24 @@ pub(super) fn draw(frame: &mut ratatui::Frame<'_>, panes: Panes, area: Rect, off
     let (notes, note_offset) = live_window(panes.notices, notice.width, offset.min(notes_limit));
     frame.render_widget(
         Paragraph::new(notes)
+            .style(Style::default().fg(Theme::MUTED))
             .wrap(Wrap { trim: false })
             .scroll((note_offset, 0)),
         notice,
     );
-    for (rows, title, column) in [
-        (panes.outgoing, "Outgoing · from here", columns[0]),
-        (panes.incoming, "Incoming · to here", columns[1]),
+    for (rows, title, accent, column) in [
+        (panes.outgoing, "Outgoing · from here", OUTGOING, columns[0]),
+        (panes.incoming, "Incoming · to here", INCOMING, columns[1]),
     ] {
-        let block = crate::tui::theme::themed_block(title);
+        let block = themed_block(title)
+            .border_style(Style::default().fg(accent))
+            .title_style(Style::default().fg(accent).add_modifier(Modifier::BOLD));
         let inner = block.inner(column);
         let rows = if rows.is_empty() {
-            vec![Line::from("No messages")]
+            vec![Line::styled(
+                "No messages",
+                Style::default().fg(Theme::MUTED),
+            )]
         } else {
             rows
         };
