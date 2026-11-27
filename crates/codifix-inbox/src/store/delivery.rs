@@ -111,9 +111,16 @@ async fn deliver(
     let root = resume
         .map(|(_, root)| root)
         .unwrap_or(req.client_message_id);
+    let mut reply_to = None;
     if let Some((task, _)) = resume {
         let question: bool = sqlx::query_scalar("SELECT document->'question' IS NOT NULL AND document->'question'<>'null'::jsonb FROM inbox_task_cards WHERE task_id=$1 AND conversation_id=$2 FOR UPDATE").bind(task).bind(id).fetch_one(&mut **tx).await?;
         ensure!(question, "question already answered");
+        // Bind only the deterministic specialist reply for this exact task,
+        // and only when its recorded question is the outstanding card question.
+        // Missing historical messages and system/action questions stay unlinked.
+        reply_to = sqlx::query_scalar::<_, Uuid>("SELECT m.id FROM inbox_messages m JOIN inbox_task_origins o ON o.task_id=$1 JOIN inbox_task_cards c ON c.task_id=o.task_id WHERE m.id=$2 AND m.conversation_id=$3 AND m.root_id=$4 AND m.member_id=o.member_id AND m.source_ticket_id=o.ticket_id AND m.role='specialist' AND c.document->'result'->'conversation_reply'->>'question'=c.document->>'question' AND m.body=(c.document->'result'->'conversation_reply'->>'reply') || chr(10) || chr(10) || (c.document->>'question')")
+            .bind(task).bind(Uuid::new_v5(&task, b"conversation-reply"))
+            .bind(id).bind(root).fetch_optional(&mut **tx).await?;
         sqlx::query("UPDATE inbox_task_cards SET document=jsonb_set(jsonb_set(document,'{question}','null'::jsonb),'{status}',to_jsonb('continuing'::text)) WHERE task_id=$1").bind(task).execute(&mut **tx).await?;
     }
     append(
@@ -131,6 +138,13 @@ async fn deliver(
         "queued",
     )
     .await?;
+    if let Some(parent) = reply_to {
+        sqlx::query("UPDATE inbox_messages SET reply_to_message_id=$2 WHERE id=$1")
+            .bind(req.client_message_id)
+            .bind(parent)
+            .execute(&mut **tx)
+            .await?;
+    }
     if resume.is_none() {
         // One shared ceiling per dimension. Adding recipients does not add
         // their allowances together. Each dispatch still uses its own grant.

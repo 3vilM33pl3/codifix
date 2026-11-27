@@ -54,6 +54,8 @@ pub struct Message {
     pub created_at: DateTime<Utc>,
     pub delivery: String,
     pub root_id: Uuid,
+    #[serde(default)]
+    pub reply_to_message_id: Option<Uuid>,
     pub recipient_member_ids: Vec<Uuid>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]

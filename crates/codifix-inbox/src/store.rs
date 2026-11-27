@@ -167,6 +167,7 @@ fn message(row: &PgRow) -> Result<Message> {
         created_at: row.try_get("created_at")?,
         delivery: row.try_get("delivery")?,
         root_id: row.try_get("root_id")?,
+        reply_to_message_id: row.try_get("reply_to_message_id")?,
         recipient_member_ids: serde_json::from_value(row.try_get("recipient_member_ids")?)?,
     })
 }
@@ -914,6 +915,17 @@ async fn enqueue_turn(
         deadline,
     )
     .await?;
+    // Only an actual human input included in this immutable dispatch is an
+    // exact parent. Action-followup and peer source IDs are synthetic.
+    if peer_message.is_none()
+        && ctx
+            .iter()
+            .any(|message| message["message_id"] == json!(source))
+    {
+        sqlx::query("UPDATE inbox_dispatches SET reply_to_message_id=(SELECT id FROM inbox_messages WHERE id=$2 AND conversation_id=$3 AND root_id=$4 AND role='human') WHERE id=$1")
+            .bind(id).bind(source).bind(conversation).bind(root)
+            .execute(&mut **tx).await?;
+    }
     if let Some((_, source_ticket)) = peer_message {
         sqlx::query("UPDATE inbox_dispatches SET source_ticket_id=$2 WHERE id=$1")
             .bind(id)
@@ -1291,6 +1303,9 @@ pub async fn record_task_result(
                 .bind(o.try_get::<Uuid, _>("ticket_id")?)
                 .execute(&mut *tx)
                 .await?;
+            sqlx::query("UPDATE inbox_messages m SET reply_to_message_id=d.reply_to_message_id FROM inbox_dispatches d JOIN inbox_messages parent ON parent.id=d.reply_to_message_id WHERE m.id=$1 AND d.id=$2 AND d.conversation_id=m.conversation_id AND parent.conversation_id=m.conversation_id AND parent.root_id=m.root_id")
+                .bind(event).bind(o.try_get::<Uuid, _>("ticket_id")?)
+                .execute(&mut *tx).await?;
             // A late result is visible to its owner, but never authorizes new work.
             // Rejected SQL admissions must not poison the result transaction.
             sqlx::query("SAVEPOINT inbox_result_authority")
