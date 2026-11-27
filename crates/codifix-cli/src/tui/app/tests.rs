@@ -2214,7 +2214,7 @@ fn build_memory_detail_lines_lists_each_embedding_space() {
 }
 
 #[test]
-fn build_memory_detail_lines_puts_embeddings_section_above_canonical_text() {
+fn memory_reader_shows_canonical_text_before_embedding_diagnostics() {
     let (tx, _rx) = mpsc::unbounded_channel();
     let mut app = App::new(
         "memory".to_string(),
@@ -2242,8 +2242,8 @@ fn build_memory_detail_lines_puts_embeddings_section_above_canonical_text() {
         .position(|line| line.contains("Canonical Text"))
         .expect("Canonical Text header present");
     assert!(
-        embeddings_idx < canonical_idx,
-        "Embeddings section must render above Canonical Text (embeddings at {embeddings_idx}, canonical at {canonical_idx})"
+        canonical_idx < embeddings_idx,
+        "Canonical Text must render above Embeddings (embeddings at {embeddings_idx}, canonical at {canonical_idx})"
     );
 }
 
