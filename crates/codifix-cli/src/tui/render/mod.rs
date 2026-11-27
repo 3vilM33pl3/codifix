@@ -123,15 +123,22 @@ pub(in crate::tui) fn draw(frame: &mut ratatui::Frame<'_>, app: &App) {
     } else {
         let local = match app.active_tab {
             TabKind::More => "↑/↓ j/k select · Enter open",
-            TabKind::Memories => "j/k select · Enter detail · / search",
+            TabKind::Memories if app.memories.memories_focus == MemoriesFocus::Detail => {
+                "j/k read · Esc list · PgUp/PgDn page"
+            }
+            TabKind::Memories => "j/k select · Enter read · / filter · ? ask",
             TabKind::Activity => "j/k select · g brief · A audit",
-            TabKind::Query => "Enter ask · j/k select",
+            TabKind::Query => "Enter ask · j/k evidence · F6 focus · PgUp/PgDn read",
             TabKind::Review => "j/k select · y approve · n reject · p policy",
             TabKind::Conversations => {
                 if app.conversations.my_inbox_selected() {
                     "Enter open · v view · i sign in · o sign out"
+                } else if app.conversations.live_selected() {
+                    "PgUp pause · End follow · / peer · m tasks · v Inbox"
+                } else if app.conversations.exchange_open() {
+                    "j/k scroll · m details · Esc tasks"
                 } else {
-                    "Enter open · / peer · v Inbox · r refresh"
+                    "j/k select · Enter open · / peer · m live · v Inbox"
                 }
             }
             TabKind::Jobs => "j/k select · Enter inspect · R retry",

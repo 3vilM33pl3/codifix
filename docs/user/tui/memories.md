@@ -4,7 +4,7 @@ Use **Memories** to browse the canonical project memory rather than relying on a
 
 ![Memory list and detail panes in the TUI](https://codifix.dev/images/tui/memories-tab.png)
 
-The left pane lists memories; the detail pane shows canonical text, type, confidence, tags, provenance, related memories, validation state, and any proposed replacement. Related memories are navigation hints computed from overlap, tags, provenance, and relationships, not a separate source of truth.
+Each row shows summary, type, status, confidence and the local date, time and UTC offset. At 80 columns the list fills the terminal. Press `Enter` to read a memory and `Esc` to return to the same row. At 120 columns the list and reader sit side by side. The reader shows canonical text, type, confidence, tags, provenance, related memories, validation state, and any proposed replacement. Related memories are navigation hints computed from overlap, tags, provenance, and relationships, not a separate source of truth.
 
 ## Synchronized owner knowledge
 

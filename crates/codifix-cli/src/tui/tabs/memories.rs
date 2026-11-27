@@ -18,6 +18,19 @@ pub(in crate::tui) fn draw_memories_tab(
     let app = ctx.app;
     let chunks = split_memories_area(area, app.memories.memories_focus == MemoriesFocus::Detail);
 
+    let mut title = format!(
+        "Memories  {} / {}   Status {}   Type {}",
+        app.memories.filtered_memories.len(),
+        app.memories.total_memories,
+        app.filters.status.label(),
+        app.filters.memory_type.label()
+    );
+    if !app.filters.text.is_empty() {
+        title.push_str(&format!("   / {}", app.filters.text));
+    }
+    if !app.filters.tag.is_empty() {
+        title.push_str(&format!("   Tag {}", app.filters.tag));
+    }
     let header = Row::new(["Summary", "Type", "Status", "Conf", "Updated"]).style(
         Style::default()
             .fg(Theme::ACCENT_STRONG)
@@ -44,13 +57,7 @@ pub(in crate::tui) fn draw_memories_tab(
             .add_modifier(Modifier::BOLD),
     )
     .block(themed_focus_block(
-        format!(
-            "Memories  {} / {}   Status {}   Type {}",
-            app.memories.filtered_memories.len(),
-            app.memories.total_memories,
-            app.filters.status.label(),
-            app.filters.memory_type.label()
-        ),
+        title,
         app.memories.memories_focus == MemoriesFocus::List,
     ));
     let mut state = app.memories.table_state;

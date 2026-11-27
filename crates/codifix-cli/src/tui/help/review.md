@@ -11,6 +11,7 @@ Review replacement proposals so duplicate or superseded memories can be approved
 ## Controls
 - `j/k`, `Up/Down`, `[` and `]`: move through proposals.
 - `PgUp/PgDn`: jump by page. `Home/End`: first/last proposal.
+- `d/u`: scroll the target, candidate and evidence.
 - `y`: approve. `n`: reject. `p`: cycle policy. `r`: refresh.
 
 ## Workflows

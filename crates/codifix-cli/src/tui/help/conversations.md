@@ -14,7 +14,7 @@ loading, unavailable, disabled and stale state. Details replace the list.
 
 ### Agent exchanges
 
-The live transcript combines both directions across the project's exchanges.
+The live transcript shows outgoing messages on the left and incoming messages on the right.
 New messages appear automatically. Use `/` to choose a peer or clear the
 filter. `PgUp` or `k` scrolls back and pauses following. `End` follows the
 latest messages again. Press `m` for the task list and Enter to inspect one

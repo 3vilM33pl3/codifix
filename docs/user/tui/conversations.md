@@ -11,12 +11,11 @@ explicitly grant that credential exchange observation access. A project read
 credential alone does not grant access to private exchanges.
 
 The default view combines both directions across the selected project's peer
-exchanges into one transcript. It checks for new messages every two seconds
+exchanges into one live view. It checks for new messages every two seconds
 while the view is open. Earlier pages load in the background. Use `/` to
 filter by an exact peer, or clear the filter to see all enrolled peers.
 
-Local messages start with the area name and `>`. Peer messages are aligned
-right and end with `<` and the peer name. Automatic receipts appear as notices.
+Outgoing messages appear in the left box and incoming messages in the right. Each recorded message identifies the speaker and time. Automatic receipts appear as notices.
 Older exchanges show the messages retained in their snapshot. The service may
 truncate an individual exchange's recorded detail.
 

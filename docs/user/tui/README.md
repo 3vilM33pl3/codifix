@@ -31,7 +31,18 @@ packaged installation. See [Areas and projects](https://codifix.dev/docs/areas).
 | `r` | Refresh current project state |
 | `Ctrl+C` | Exit |
 
-## Choose a tab
+The top bar contains **Memories · Activity · Query · Review · Conversations · More**.
+Open **More**, choose a row with the arrow keys or `j/k`, and press `Enter`.
+Use `Esc` to return after closing any local editor or detail.
+
+| More group | Destinations |
+| --- | --- |
+| Project work | Project overview, Resume, Offline |
+| Runtime monitoring | Agents, Watchers, Jobs, Errors |
+| Automation & policy | Automations, Supervisor |
+| Maintenance | Skills, Embeddings |
+
+## Choose a workspace
 
 | Need | Tab |
 | --- | --- |
