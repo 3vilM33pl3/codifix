@@ -144,10 +144,17 @@ pub(in crate::tui) fn split_root_area(area: Rect) -> [Rect; 4] {
     [chunks[0], chunks[1], chunks[2], chunks[3]]
 }
 
-pub(in crate::tui) fn split_memories_area(area: Rect) -> [Rect; 2] {
+pub(in crate::tui) fn split_memories_area(area: Rect, reading: bool) -> [Rect; 2] {
+    if area.width < 108 {
+        return if reading {
+            [Rect::default(), area]
+        } else {
+            [area, Rect::default()]
+        };
+    }
     let chunks = Layout::default()
         .direction(Direction::Horizontal)
-        .constraints([Constraint::Percentage(55), Constraint::Percentage(45)])
+        .constraints([Constraint::Ratio(2, 3), Constraint::Ratio(1, 3)])
         .split(area);
     [chunks[0], chunks[1]]
 }

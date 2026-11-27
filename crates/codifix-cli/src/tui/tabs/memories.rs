@@ -16,7 +16,7 @@ pub(in crate::tui) fn draw_memories_tab(
     area: Rect,
 ) {
     let app = ctx.app;
-    let chunks = split_memories_area(area);
+    let chunks = split_memories_area(area, app.memories.memories_focus == MemoriesFocus::Detail);
 
     let header = Row::new(["Summary", "Type", "Status", "Conf", "Updated"]).style(
         Style::default()
@@ -28,14 +28,14 @@ pub(in crate::tui) fn draw_memories_tab(
     let table = Table::new(
         rows,
         [
-            Constraint::Percentage(34),
-            Constraint::Length(16),
+            Constraint::Fill(1),
+            Constraint::Length(14),
             Constraint::Length(8),
-            Constraint::Length(5),
-            Constraint::Length(20),
+            Constraint::Length(4),
+            Constraint::Length(23),
         ],
     )
-    .column_spacing(2)
+    .column_spacing(1)
     .header(header)
     .row_highlight_style(
         Style::default()
@@ -45,15 +45,20 @@ pub(in crate::tui) fn draw_memories_tab(
     )
     .block(themed_focus_block(
         format!(
-            "Memories (showing {} / {})",
+            "Memories  {} / {}   Status {}   Type {}",
             app.memories.filtered_memories.len(),
-            app.memories.total_memories
+            app.memories.total_memories,
+            app.filters.status.label(),
+            app.filters.memory_type.label()
         ),
         app.memories.memories_focus == MemoriesFocus::List,
     ));
     let mut state = app.memories.table_state;
     frame.render_stateful_widget(table, chunks[0], &mut state);
 
+    if chunks[1].is_empty() {
+        return;
+    }
     let detail_text = build_memory_detail_lines(app);
     let detail_block = themed_focus_block(
         match app.memories.memories_focus {

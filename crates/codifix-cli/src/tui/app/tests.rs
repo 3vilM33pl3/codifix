@@ -2732,6 +2732,75 @@ fn memories_focus_toggle_and_escape_return_to_list() {
 }
 
 #[test]
+fn memory_rows_keep_the_timestamp_at_both_reviewed_sizes() {
+    let mut app = new_test_app();
+    app.active_tab = TabKind::Memories;
+    let updated = Utc::now();
+    for label in ["First memory", "Second memory"] {
+        app.memories
+            .filtered_memories
+            .push(test_project_memory_list_item(
+                label,
+                MemoryType::Implementation,
+                updated,
+            ));
+    }
+    app.memories.selected_detail = Some(test_memory_detail("Visible reader content"));
+    for (width, height) in [(80, 24), (120, 34)] {
+        let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+        let render = |terminal: &mut Terminal<TestBackend>, app: &App| {
+            terminal
+                .draw(|frame| {
+                    crate::tui::tabs::memories::draw_memories_tab(
+                        frame,
+                        &crate::tui::tabs::TabRenderContext::new(app),
+                        frame.area(),
+                    );
+                })
+                .unwrap();
+            terminal
+                .backend()
+                .buffer()
+                .content
+                .chunks(width as usize)
+                .map(|row| row.iter().map(|c| c.symbol()).collect::<String>())
+                .collect::<Vec<_>>()
+        };
+        let lines = render(&mut terminal, &app);
+        let first = lines
+            .iter()
+            .position(|line| line.contains("First memory"))
+            .unwrap();
+        assert!(lines[first + 1].contains("Second memory"));
+        for line in &lines[first..=first + 1] {
+            for field in [
+                "implementation",
+                "active",
+                "0.95",
+                &format_timestamp_medium(updated),
+            ] {
+                assert!(line.contains(field), "{line}");
+            }
+        }
+        if width == 80 {
+            assert!(
+                !lines
+                    .iter()
+                    .any(|line| line.contains("Visible reader content"))
+            );
+            app.toggle_memories_focus();
+            let detail = render(&mut terminal, &app);
+            assert!(
+                detail
+                    .iter()
+                    .any(|line| line.contains("Visible reader content"))
+            );
+            app.focus_memories_list();
+        }
+    }
+}
+
+#[test]
 fn memory_detail_scroll_is_clamped_to_rendered_content() {
     let (tx, _rx) = mpsc::unbounded_channel();
     let mut app = App::new(

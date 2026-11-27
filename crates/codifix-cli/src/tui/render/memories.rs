@@ -206,6 +206,10 @@ pub(in crate::tui) fn build_memory_detail_lines(app: &App) -> Vec<Line<'static>>
             Line::from(""),
         ];
         lines.extend(build_memory_validation_lines(app, detail));
+        lines.push(Line::from(""));
+        lines.push(Line::from(vec![section_span("Canonical Text")]));
+        lines.extend(render_markdown_lines(&detail.canonical_text));
+        lines.push(Line::from(""));
         lines.extend([Line::from(vec![section_span("Embeddings")])]);
         if detail.embedding_spaces.is_empty() {
             lines.push(Line::from(Span::styled(
@@ -242,10 +246,6 @@ pub(in crate::tui) fn build_memory_detail_lines(app: &App) -> Vec<Line<'static>>
                 }
             }
         }
-        lines.push(Line::from(""));
-        lines.push(Line::from(vec![section_span("Canonical Text")]));
-        lines.extend(render_markdown_lines(&detail.canonical_text));
-        lines.push(Line::from(""));
         lines.extend([
             Line::from(vec![
                 label_span("Tags: "),
@@ -651,7 +651,7 @@ pub(in crate::tui) fn memory_row(item: &ProjectMemoryListItem) -> Row<'static> {
 
 pub(in crate::tui) fn memory_detail_max_scroll(app: &App, frame_area: Rect) -> u16 {
     let root = split_root_area(frame_area);
-    let detail_area = split_memories_area(root[2])[1];
+    let detail_area = split_memories_area(root[2], true)[1];
     let block = themed_focus_block(
         "Detail",
         app.memories.memories_focus == MemoriesFocus::Detail,
