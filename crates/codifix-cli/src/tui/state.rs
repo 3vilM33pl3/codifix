@@ -292,7 +292,26 @@ pub(super) struct HelpState {
     pub(in crate::tui) help_scroll: u16,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(in crate::tui) struct ReviewTargetKey {
+    pub(in crate::tui) project: String,
+    pub(in crate::tui) proposal_id: uuid::Uuid,
+    pub(in crate::tui) memory_id: uuid::Uuid,
+    pub(in crate::tui) version_no: Option<i32>,
+}
+
+#[derive(Default)]
+pub(in crate::tui) struct ReviewTargetState {
+    pub(in crate::tui) generation: u64,
+    pub(in crate::tui) key: Option<ReviewTargetKey>,
+    pub(in crate::tui) loading: bool,
+    pub(in crate::tui) refreshing: bool,
+    pub(in crate::tui) detail: Option<MemoryEntryResponse>,
+    pub(in crate::tui) error: Option<String>,
+}
+
 pub(super) struct ReviewTabState {
+    pub(in crate::tui) target: ReviewTargetState,
     pub(in crate::tui) scroll_proposal: Option<uuid::Uuid>,
     pub(in crate::tui) detail_scroll: u16,
     pub(in crate::tui) scroll_limit: std::cell::Cell<u16>,
@@ -430,6 +449,11 @@ pub(super) struct ProjectRefreshResult {
 }
 
 pub(super) enum BackgroundEvent {
+    ReviewTargetLoaded {
+        generation: u64,
+        key: ReviewTargetKey,
+        result: Box<Result<MemoryEntryResponse, String>>,
+    },
     Observation {
         scope: super::tabs::conversations::ObservationScope,
         generation: u64,

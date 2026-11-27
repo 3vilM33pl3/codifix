@@ -171,6 +171,7 @@ pub(crate) async fn run(api: ApiClient, project: String, repo_root: PathBuf) -> 
                 }
             }
             app.observation_tick(&api);
+            app.request_review_target(&api);
             if should_attempt_stream_reconnect(
                 stream.is_some(),
                 app.service.stream_connecting,
@@ -563,6 +564,7 @@ impl App {
                 linear_status: String::new(),
             },
             review: ReviewTabState {
+                target: Default::default(),
                 scroll_proposal: None,
                 detail_scroll: 0,
                 scroll_limit: Default::default(),
@@ -650,6 +652,9 @@ impl App {
     }
 
     fn set_active_tab(&mut self, tab: TabKind) {
+        if self.active_tab == TabKind::Review && tab != TabKind::Review {
+            self.invalidate_review_target();
+        }
         if self.active_tab == TabKind::Offline && tab != TabKind::Offline {
             self.offline.invalidate();
             self.offline.editing = false;
@@ -678,6 +683,8 @@ impl App {
     }
 
     fn begin_refresh(&mut self, mode: RefreshMode) {
+        self.invalidate_review_target();
+        self.review.target.refreshing = true;
         self.chrome.needs_redraw = true;
         self.chrome.status_message = "Refreshing...".to_string();
         self.chrome.ui_status = if mode == RefreshMode::Startup {
@@ -880,6 +887,8 @@ impl App {
         {
             return false;
         }
+        self.invalidate_review_target();
+        self.review.target.refreshing = false;
         let mode = result.mode;
         let mut had_error = false;
         let mut loaded_memories = false;
@@ -1112,6 +1121,13 @@ impl App {
     fn apply_background_event(&mut self, event: BackgroundEvent) {
         self.chrome.needs_redraw = true;
         match event {
+            BackgroundEvent::ReviewTargetLoaded {
+                generation,
+                key,
+                result,
+            } => {
+                self.apply_review_target(generation, key, *result);
+            }
             BackgroundEvent::Observation {
                 scope,
                 generation,
