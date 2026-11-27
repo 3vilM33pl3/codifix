@@ -291,6 +291,9 @@ pub(super) struct HelpState {
 }
 
 pub(super) struct ReviewTabState {
+    pub(in crate::tui) scroll_proposal: Option<uuid::Uuid>,
+    pub(in crate::tui) detail_scroll: u16,
+    pub(in crate::tui) scroll_limit: std::cell::Cell<u16>,
     pub(in crate::tui) replacement_policy: ReplacementPolicy,
     pub(in crate::tui) replacement_proposals: Vec<ReplacementProposalRecord>,
     pub(in crate::tui) replacement_selected_index: usize,

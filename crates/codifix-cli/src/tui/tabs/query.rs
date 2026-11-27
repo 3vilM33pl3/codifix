@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 use super::super::app::*;
-use super::super::theme::Theme;
+use super::super::theme::{Theme, section_bar};
 use super::{TabAction, TabContext, TabRenderContext};
 use crate::commands::memory_ops::SourceKindString;
 use crossterm::event::{Event, KeyCode};
@@ -37,7 +37,7 @@ pub(in crate::tui) fn draw_query_tab(
     };
     let query_box = Paragraph::new(Line::from(Span::styled(query_input.text, query_style)))
         .style(Style::default().bg(Theme::PANEL))
-        .block(query_section(
+        .block(section_bar(
             query_title,
             query_editing || app.query.query_loading,
         ));
@@ -235,7 +235,7 @@ pub(in crate::tui) fn draw_query_tab(
             .bg(Theme::SELECTION_BG)
             .add_modifier(Modifier::BOLD),
     )
-    .block(query_section(
+    .block(section_bar(
         format!(
             "Ranked evidence ({}) · j/k select",
             app.query_results().len()
@@ -488,22 +488,6 @@ fn move_query_selection(state: &mut QueryTabState, delta: isize) -> TabAction {
 }
 
 /// Compact section headers keep the question and all evidence at full width.
-fn query_section<'a>(title: impl Into<Line<'a>>, focused: bool) -> ratatui::widgets::Block<'a> {
-    ratatui::widgets::Block::default()
-        .borders(ratatui::widgets::Borders::TOP)
-        .border_style(Style::default().fg(Theme::PANEL_ALT).bg(Theme::PANEL_ALT))
-        .title(title)
-        .title_style(
-            Style::default()
-                .fg(if focused {
-                    Theme::ACCENT_STRONG
-                } else {
-                    Theme::ACCENT
-                })
-                .bg(Theme::PANEL_ALT)
-                .add_modifier(Modifier::BOLD),
-        )
-}
 fn query_layout(area: Rect) -> std::rc::Rc<[Rect]> {
     let answer = if area.height >= 25 { 6 } else { 5 };
     Layout::vertical([
@@ -523,7 +507,7 @@ fn draw_query_text(
     scroll: &std::cell::Cell<usize>,
     limit: &std::cell::Cell<usize>,
 ) {
-    let block = query_section(title, focused);
+    let block = section_bar(title, focused);
     let inner = block.inner(area);
     let paragraph = Paragraph::new(lines.clone()).wrap(Wrap { trim: false });
     let end = paragraph

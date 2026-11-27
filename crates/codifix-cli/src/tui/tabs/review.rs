@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 use super::super::app::*;
-use super::super::theme::{Theme, themed_block};
+use super::super::theme::{Theme, section_bar};
 use super::{TabAction, TabContext, TabRenderContext};
 use crossterm::event::{Event, KeyCode};
 use ratatui::{
-    layout::{Constraint, Direction, Layout, Rect},
+    layout::{Constraint, Layout, Rect},
     style::{Modifier, Style},
     text::{Line, Span},
     widgets::{Paragraph, Row, Table, Wrap},
@@ -17,140 +17,123 @@ pub(in crate::tui) fn draw_review_tab(
     area: Rect,
 ) {
     let app = ctx.app;
-    let chunks = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([
-            Constraint::Length(4),
-            Constraint::Min(8),
-            Constraint::Length(3),
-        ])
-        .split(area);
-
     let pending = app.review.replacement_proposals.len();
-    let selected_label = if pending == 0 {
-        "—".to_string()
-    } else {
-        format!("{}/{}", app.review.replacement_selected_index + 1, pending)
-    };
-    let header = Paragraph::new(vec![
-        Line::from(vec![
-            label_span("Policy: "),
-            Span::styled(
-                app.review.replacement_policy.to_string(),
-                Style::default()
-                    .fg(Theme::ACCENT_STRONG)
-                    .add_modifier(Modifier::BOLD),
-            ),
-            Span::raw("   "),
-            label_span("Pending: "),
-            Span::styled(pending.to_string(), Style::default().fg(Theme::TEXT)),
-            Span::raw("   "),
-            label_span("Selected: "),
-            Span::styled(selected_label, Style::default().fg(Theme::TEXT)),
-        ]),
-        Line::from(Span::styled(
-            "Clear updates replace automatically; ambiguous ones queue here for your approval.",
-            Style::default().fg(Theme::MUTED),
-        )),
+    let queue_rows = pending.clamp(1, (area.height as usize / 3).max(1));
+    let [queue, comparison, evidence] = Layout::vertical([
+        Constraint::Length(queue_rows as u16 + 2),
+        Constraint::Fill(2),
+        Constraint::Fill(1),
     ])
-    .style(Style::default().bg(Theme::PANEL))
-    .block(themed_block("Curation Review"));
-    frame.render_widget(header, chunks[0]);
-
-    let body = Layout::default()
-        .direction(Direction::Horizontal)
-        .constraints([Constraint::Percentage(50), Constraint::Percentage(50)])
-        .split(chunks[1]);
-
-    if app.review.replacement_proposals.is_empty() {
+    .areas(area);
+    let queue_title = format!(
+        "Replacement queue · {pending} pending · policy {}",
+        app.review.replacement_policy
+    );
+    let Some(proposal) = app
+        .review
+        .replacement_proposals
+        .get(app.review.replacement_selected_index)
+    else {
         frame.render_widget(
-            Paragraph::new(Line::from(Span::styled(
-                "No pending replacement proposals. New ambiguous curation candidates will appear here.",
-                Style::default().fg(Theme::MUTED),
-            )))
-            .wrap(Wrap { trim: false })
-            .style(Style::default().bg(Theme::PANEL_ALT))
-            .block(themed_block("Proposals")),
-            body[0],
+            Paragraph::new("No pending replacement proposals.")
+                .block(section_bar(queue_title, false)),
+            area,
         );
-    } else {
-        let header_row = Row::new(["#", "TARGET", "CANDIDATE", "SCORE"]).style(
+        return;
+    };
+    let rows = app
+        .review
+        .replacement_proposals
+        .iter()
+        .enumerate()
+        .map(|(idx, proposal)| {
+            Row::new(vec![
+                Line::from((idx + 1).to_string()),
+                Line::from(proposal.target_summary.as_str()),
+                Line::from(Span::styled(
+                    proposal.candidate_summary.as_str(),
+                    Style::default().fg(Theme::ACCENT),
+                )),
+                Line::from(proposal.score.to_string()),
+            ])
+        });
+    let table = Table::new(
+        rows,
+        [
+            Constraint::Length(3),
+            Constraint::Fill(1),
+            Constraint::Fill(1),
+            Constraint::Length(6),
+        ],
+    )
+    .header(
+        Row::new(["#", "Target", "Candidate", "Score"]).style(
             Style::default()
-                .fg(Theme::ACCENT_STRONG)
-                .bg(Theme::PANEL_ALT)
+                .fg(Theme::TITLE)
                 .add_modifier(Modifier::BOLD),
-        );
-        let rows = app
-            .review
-            .replacement_proposals
-            .iter()
-            .enumerate()
-            .map(|(idx, proposal)| {
-                Row::new(vec![
-                    Line::from(Span::styled(
-                        (idx + 1).to_string(),
-                        Style::default().fg(Theme::MUTED),
-                    )),
-                    Line::from(Span::styled(
-                        truncate_for_list(&proposal.target_summary, 48),
-                        Style::default().fg(Theme::TEXT),
-                    )),
-                    Line::from(Span::styled(
-                        truncate_for_list(&proposal.candidate_summary, 48),
-                        Style::default().fg(Theme::ACCENT),
-                    )),
-                    Line::from(Span::styled(
-                        proposal.score.to_string(),
-                        Style::default().fg(Theme::TEXT),
-                    )),
-                ])
-            });
-        let table = Table::new(
-            rows,
-            [
-                Constraint::Length(4),
-                Constraint::Percentage(45),
-                Constraint::Percentage(45),
-                Constraint::Length(6),
-            ],
-        )
-        .header(header_row)
-        .row_highlight_style(
-            Style::default()
-                .bg(Theme::SELECTION_BG)
-                .fg(Theme::SELECTION_FG),
-        )
-        .style(Style::default().bg(Theme::PANEL_ALT))
-        .block(themed_block(format!("Proposals ({pending})")));
-        let mut state = app.review.review_table_state;
-        frame.render_stateful_widget(table, body[0], &mut state);
+        ),
+    )
+    .row_highlight_style(Style::default().bg(Theme::SELECTION_BG))
+    .block(section_bar(queue_title, false));
+    let mut state = app.review.review_table_state;
+    frame.render_stateful_widget(table, queue, &mut state);
+
+    let [target, candidate] = if area.width >= 100 {
+        Layout::horizontal([Constraint::Fill(1); 2]).areas(comparison)
+    } else {
+        Layout::vertical([Constraint::Fill(1); 2]).areas(comparison)
+    };
+    let selected_detail = app
+        .memories
+        .selected_detail
+        .as_ref()
+        .filter(|detail| detail.id == proposal.target_memory_id);
+    let item = app
+        .memories
+        .all_memories
+        .iter()
+        .find(|item| item.id == proposal.target_memory_id);
+    let (target_title, target_body) = if let Some(detail) = selected_detail {
+        ("Current · target", detail.canonical_text.as_str())
+    } else if let Some(item) = item.filter(|item| !item.preview.is_empty()) {
+        ("Current · target preview", item.preview.as_str())
+    } else {
+        ("Current · target summary", proposal.target_summary.as_str())
+    };
+    let evidence_text = format!(
+        "Proposed {} · {} · score {} · policy {}\n{}",
+        format_timestamp_medium(proposal.created_at),
+        proposal.candidate_memory_type,
+        proposal.score,
+        proposal.policy,
+        proposal.reasons.join(" · ")
+    );
+    let mut max_offset = 0;
+    for (area, title, text) in [
+        (target, target_title, target_body),
+        (
+            candidate,
+            "Candidate · proposed text",
+            proposal.candidate_canonical_text.as_str(),
+        ),
+        (evidence, "Evidence · d/u scroll", evidence_text.as_str()),
+    ] {
+        let block = section_bar(title, false);
+        let inner = block.inner(area);
+        let paragraph = Paragraph::new(text).wrap(Wrap { trim: false });
+        let limit = paragraph
+            .line_count(inner.width)
+            .saturating_sub(usize::from(inner.height))
+            .min(u16::MAX as usize) as u16;
+        max_offset = max_offset.max(limit);
+        let offset = if app.review.scroll_proposal == Some(proposal.id) {
+            app.review.detail_scroll.min(limit)
+        } else {
+            0
+        };
+        frame.render_widget(paragraph.scroll((offset, 0)).block(block), area);
     }
-
-    frame.render_widget(
-        Paragraph::new(review_detail_lines(app))
-            .wrap(Wrap { trim: false })
-            .style(Style::default().bg(Theme::PANEL_ALT))
-            .block(themed_block("Detail")),
-        body[1],
-    );
-
-    frame.render_widget(
-        Paragraph::new(Line::from(vec![
-            accent_span("j/k [ ] "),
-            Span::styled("select  ", Style::default().fg(Theme::TEXT)),
-            accent_span("y "),
-            Span::styled("approve  ", Style::default().fg(Theme::TEXT)),
-            accent_span("n "),
-            Span::styled("reject  ", Style::default().fg(Theme::TEXT)),
-            accent_span("p "),
-            Span::styled("cycle policy  ", Style::default().fg(Theme::TEXT)),
-            accent_span("r "),
-            Span::styled("refresh", Style::default().fg(Theme::TEXT)),
-        ]))
-        .style(Style::default().bg(Theme::PANEL))
-        .block(themed_block("Actions")),
-        chunks[2],
-    );
+    app.review.scroll_limit.set(max_offset);
 }
 
 pub(in crate::tui) fn update(
@@ -166,6 +149,25 @@ pub(in crate::tui) fn update(
             }
             KeyCode::Up | KeyCode::Char('k') | KeyCode::Char('[') => {
                 select_replacement_proposal(state, -1);
+                TabAction::Redraw
+            }
+            KeyCode::Char(ch @ ('d' | 'u')) if key.modifiers.is_empty() => {
+                if let Some(proposal) = state
+                    .replacement_proposals
+                    .get(state.replacement_selected_index)
+                {
+                    let previous = if state.scroll_proposal == Some(proposal.id) {
+                        state.detail_scroll.min(state.scroll_limit.get())
+                    } else {
+                        0
+                    };
+                    state.scroll_proposal = Some(proposal.id);
+                    state.detail_scroll = if ch == 'd' {
+                        previous.saturating_add(3).min(state.scroll_limit.get())
+                    } else {
+                        previous.saturating_sub(3)
+                    };
+                }
                 TabAction::Redraw
             }
             KeyCode::PageDown => {

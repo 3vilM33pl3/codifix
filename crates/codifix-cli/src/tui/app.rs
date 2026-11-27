@@ -563,6 +563,9 @@ impl App {
                 linear_status: String::new(),
             },
             review: ReviewTabState {
+                scroll_proposal: None,
+                detail_scroll: 0,
+                scroll_limit: Default::default(),
                 replacement_policy: load_repo_replacement_policy(&repo_root).unwrap_or_default(),
                 replacement_proposals: Vec::new(),
                 replacement_selected_index: 0,

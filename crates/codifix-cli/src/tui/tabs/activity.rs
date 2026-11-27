@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 use super::super::app::*;
-use super::super::theme::{Theme, themed_block};
+use super::super::theme::{Theme, section_bar};
 use super::{TabAction, TabContext, TabRenderContext};
 use crossterm::event::{Event, KeyCode};
 use ratatui::{
     layout::{Constraint, Layout, Rect},
     style::{Modifier, Style},
     text::{Line, Span},
-    widgets::{Borders, Paragraph, Row, Table, Wrap},
+    widgets::{Paragraph, Row, Table, Wrap},
 };
 
 pub(in crate::tui) fn draw_activity_tab(
@@ -37,7 +37,7 @@ pub(in crate::tui) fn draw_activity_tab(
     ])
     .areas(area);
     frame.render_widget(
-        briefing.block(themed_block("Get up to speed").borders(Borders::TOP)),
+        briefing.block(section_bar("Get up to speed", false)),
         briefing_area,
     );
 
@@ -66,13 +66,10 @@ pub(in crate::tui) fn draw_activity_tab(
             .bg(Theme::SELECTION_BG)
             .add_modifier(Modifier::BOLD),
     )
-    .block(
-        themed_block(format!(
-            "Event log · {} events",
-            app.activity.activity_events.len()
-        ))
-        .borders(Borders::TOP),
-    );
+    .block(section_bar(
+        format!("Event log · {} events", app.activity.activity_events.len()),
+        false,
+    ));
     let mut state = app.activity.activity_table_state;
     frame.render_stateful_widget(table, log_area, &mut state);
 
@@ -98,13 +95,13 @@ pub(in crate::tui) fn draw_activity_tab(
         .scroll((app.activity.activity_detail_scroll, 0))
         .style(Style::default().bg(Theme::PANEL))
         .wrap(Wrap { trim: false })
-        .block(
-            themed_block(format!(
+        .block(section_bar(
+            format!(
                 "Selected event · PgUp/PgDn read · {}",
                 app.activity.activity_detail_scroll
-            ))
-            .borders(Borders::TOP),
-        );
+            ),
+            false,
+        ));
     frame.render_widget(detail, detail_area);
 }
 

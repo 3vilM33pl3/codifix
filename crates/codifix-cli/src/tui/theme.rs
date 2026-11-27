@@ -64,3 +64,20 @@ pub(crate) fn themed_focus_block<'a>(title: impl Into<Line<'a>>, focused: bool) 
         )
         .style(Style::default().bg(Theme::PANEL))
 }
+
+pub(crate) fn section_bar<'a>(title: impl Into<Line<'a>>, focused: bool) -> Block<'a> {
+    Block::default()
+        .borders(Borders::TOP)
+        .border_style(Style::default().fg(Theme::PANEL_ALT).bg(Theme::PANEL_ALT))
+        .title(title)
+        .title_style(
+            Style::default()
+                .fg(if focused {
+                    Theme::ACCENT_STRONG
+                } else {
+                    Theme::ACCENT
+                })
+                .bg(Theme::PANEL_ALT)
+                .add_modifier(Modifier::BOLD),
+        )
+}

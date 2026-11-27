@@ -515,61 +515,6 @@ fn diff_lines(old: &str, new: &str) -> Vec<Line<'static>> {
     lines
 }
 
-pub(in crate::tui) fn review_detail_lines(app: &App) -> Vec<Line<'static>> {
-    let Some(proposal) = app
-        .review
-        .replacement_proposals
-        .get(app.review.replacement_selected_index)
-    else {
-        return vec![Line::from(Span::styled(
-            "Select a proposal on the left to inspect it here.",
-            Style::default().fg(Theme::MUTED),
-        ))];
-    };
-
-    let mut lines = vec![
-        Line::from(vec![
-            label_span("Target: "),
-            Span::styled(
-                proposal.target_summary.clone(),
-                Style::default().fg(Theme::TEXT),
-            ),
-        ]),
-        Line::from(vec![
-            label_span("Candidate: "),
-            Span::styled(
-                proposal.candidate_summary.clone(),
-                Style::default().fg(Theme::ACCENT),
-            ),
-        ]),
-        Line::from(vec![
-            label_span("Type / Score / Policy: "),
-            Span::styled(
-                format!(
-                    "{} / {} / {}",
-                    proposal.candidate_memory_type, proposal.score, proposal.policy
-                ),
-                Style::default().fg(Theme::TEXT),
-            ),
-        ]),
-    ];
-    if !proposal.reasons.is_empty() {
-        lines.push(Line::from(vec![
-            label_span("Why: "),
-            Span::styled(
-                proposal.reasons.join(", "),
-                Style::default().fg(Theme::MUTED),
-            ),
-        ]));
-    }
-    lines.push(Line::from(""));
-    lines.push(Line::from(Span::styled(
-        proposal.candidate_canonical_text.clone(),
-        Style::default().fg(Theme::MUTED),
-    )));
-    lines
-}
-
 pub(in crate::tui) fn write_replacement_policy(
     repo_root: &Path,
     policy: ReplacementPolicy,
