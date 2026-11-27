@@ -128,73 +128,7 @@ pub(in crate::tui) fn agent_detail_lines(
         return lines;
     };
 
-    lines.push(Line::from(vec![section_span("Selected Session")]));
-    lines.push(Line::from(vec![
-        label_span("Project: "),
-        Span::styled(
-            session.project_name.clone(),
-            Style::default().fg(Theme::TEXT),
-        ),
-        Span::raw("   "),
-        label_span("Agent: "),
-        Span::styled(
-            session.agent_cli.to_string(),
-            Style::default().fg(Theme::TEXT),
-        ),
-    ]));
-    lines.push(Line::from(vec![
-        label_span("Status: "),
-        agent_status_span(&session.status),
-        Span::raw("   "),
-        label_span("PID: "),
-        Span::styled(session.pid.to_string(), Style::default().fg(Theme::TEXT)),
-    ]));
-    lines.push(Line::from(vec![
-        label_span("Model: "),
-        Span::styled(session.model.clone(), Style::default().fg(Theme::TEXT)),
-    ]));
-    lines.push(Line::from(vec![
-        label_span("Session: "),
-        Span::styled(session.session_id.clone(), Style::default().fg(Theme::TEXT)),
-    ]));
-    lines.push(Line::from(vec![
-        label_span("CWD: "),
-        Span::styled(session.cwd.clone(), Style::default().fg(Theme::TEXT)),
-    ]));
-    lines.push(Line::from(vec![
-        label_span("Started: "),
-        Span::styled(
-            format_elapsed_from_started(session.started_at),
-            Style::default().fg(Theme::TEXT),
-        ),
-        Span::raw("   "),
-        label_span("Version: "),
-        Span::styled(session.version.clone(), Style::default().fg(Theme::TEXT)),
-    ]));
-    lines.push(Line::from(vec![
-        label_span("Context: "),
-        Span::styled(
-            format_context_percent(session.context_percent),
-            context_percent_style(session.context_percent),
-        ),
-        Span::raw("   "),
-        label_span("Tokens: "),
-        Span::styled(
-            format_token_count(session.total_tokens()),
-            Style::default().fg(Theme::TEXT),
-        ),
-    ]));
-    lines.push(usage_bar_line("Ctx", session.context_percent, 20, None));
-    lines.push(Line::from(vec![
-        label_span("Git: "),
-        Span::styled(
-            format!(
-                "{}  +{} ~{}",
-                session.git_branch, session.git_added, session.git_modified
-            ),
-            Style::default().fg(Theme::TEXT),
-        ),
-    ]));
+    let overview_lines = std::mem::take(&mut lines);
     lines.push(Line::from(vec![
         label_span("Task: "),
         Span::styled(
@@ -202,7 +136,62 @@ pub(in crate::tui) fn agent_detail_lines(
             Style::default().fg(Theme::TEXT),
         ),
     ]));
-
+    lines.push(Line::from(vec![
+        label_span("Agent: "),
+        Span::styled(
+            session.agent_cli.to_string(),
+            Style::default().fg(Theme::ACCENT),
+        ),
+        label_span(" · Status: "),
+        agent_status_span(&session.status),
+        Span::styled(
+            format!(" · PID {} · {}", session.pid, session.project_name),
+            Style::default().fg(Theme::TEXT),
+        ),
+    ]));
+    lines.push(Line::from(vec![
+        label_span("Session: "),
+        Span::styled(
+            session.session_id.clone(),
+            Style::default().fg(Theme::MUTED),
+        ),
+    ]));
+    lines.push(Line::from(vec![
+        label_span("Started: "),
+        Span::styled(
+            DateTime::from_timestamp(i64::try_from(session.started_at).unwrap_or(0), 0)
+                .map(format_timestamp_full)
+                .unwrap_or_else(|| "unknown".into()),
+            Style::default().fg(Theme::TEXT),
+        ),
+        Span::styled(
+            format!(" · {} · v{}", session.model, session.version),
+            Style::default().fg(Theme::MUTED),
+        ),
+    ]));
+    lines.push(Line::from(vec![
+        label_span("Repository: "),
+        Span::styled(session.cwd.clone(), Style::default().fg(Theme::TEXT)),
+    ]));
+    lines.push(Line::from(vec![
+        label_span("Tokens: "),
+        Span::styled(
+            format_token_count(session.total_tokens()),
+            Style::default().fg(Theme::TEXT),
+        ),
+        label_span(" · Context: "),
+        Span::styled(
+            format_context_percent(session.context_percent),
+            context_percent_style(session.context_percent),
+        ),
+        Span::styled(
+            format!(
+                " · {} +{} ~{}",
+                session.git_branch, session.git_added, session.git_modified
+            ),
+            Style::default().fg(Theme::MUTED),
+        ),
+    ]));
     if !session.children.is_empty() {
         lines.push(Line::from(vec![section_span("Child Processes")]));
         for child in session.children.iter().take(8) {
@@ -213,6 +202,7 @@ pub(in crate::tui) fn agent_detail_lines(
         }
     }
 
+    lines.extend(overview_lines);
     lines
 }
 

@@ -214,7 +214,8 @@ pub(in crate::tui) fn draw(frame: &mut ratatui::Frame<'_>, app: &App, area: Rect
             "Worker poll {} · oldest ready {}s{}",
             page.worker
                 .last_poll_at
-                .map(|at| at.format("%m-%d %H:%M").to_string())
+                .and_then(|at| chrono::DateTime::from_timestamp(at, 0))
+                .map(|at| at.format("%Y-%m-%d %H:%M UTC").to_string())
                 .unwrap_or_else(|| "never".into()),
             page.stats
                 .oldest_ready_age_seconds
@@ -226,7 +227,7 @@ pub(in crate::tui) fn draw(frame: &mut ratatui::Frame<'_>, app: &App, area: Rect
             lines.push(Line::from("No jobs match this page and filter."));
         }
         lines.push(Line::styled(
-            "  JOB       KIND                  STATUS      GEN TRY  AVAILABLE",
+            "  JOB       KIND           STATUS      GEN TRY  AVAILABLE (UTC)",
             Style::default().fg(Theme::ACCENT),
         ));
         let visible = usize::from(area.height.saturating_sub(9)).max(1);
@@ -249,7 +250,7 @@ pub(in crate::tui) fn draw(frame: &mut ratatui::Frame<'_>, app: &App, area: Rect
                 Line::from(vec![
                     Span::styled(
                         format!(
-                            "{} {:8}  {:20.20}  ",
+                            "{} {:8}  {:13.13}  ",
                             if i == state.selected { ">" } else { " " },
                             &job.id.to_string()[..8],
                             format!("{:?}", job.kind)
@@ -265,7 +266,7 @@ pub(in crate::tui) fn draw(frame: &mut ratatui::Frame<'_>, app: &App, area: Rect
                             " {:3} {:3}  {}",
                             job.generation,
                             job.attempts,
-                            job.available_at.format("%m-%d %H:%M")
+                            job.available_at.format("%Y-%m-%d %H:%M UTC")
                         ),
                         Style::default().fg(Theme::MUTED),
                     ),
