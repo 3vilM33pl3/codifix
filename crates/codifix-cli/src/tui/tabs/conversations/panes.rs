@@ -110,14 +110,25 @@ pub(super) fn agent(state: &ConversationsState, live: bool) -> Panes {
         if !state.live.loaded {
             panes.notices.push(line("Loading the conversation…"));
         }
-        let mut details = state.live.visible().collect::<Vec<_>>();
-        details.sort_by_key(|d| (d.exchange.created_at, d.exchange.task_id));
-        // Sort the rows below by their RFC3339 timestamps after collecting each task.
-        for detail in details {
-            panes.exchange(state, detail);
+        let mut events = state
+            .live
+            .visible()
+            .flat_map(|detail| detail.events.iter().map(move |event| (detail, event)))
+            .collect::<Vec<_>>();
+        events.sort_by_key(|(detail, event)| {
+            (event.recorded_at, event.sequence, detail.exchange.task_id)
+        });
+        for (detail, event) in events {
+            let mut single = detail.clone();
+            single.events = vec![event.clone()];
+            single.events_truncated = false;
+            panes.exchange(state, &single);
         }
-        panes.outgoing.sort_by_key(ToString::to_string);
-        panes.incoming.sort_by_key(ToString::to_string);
+        if state.live.visible().any(|detail| detail.events_truncated) {
+            panes.notices.push(line(
+                "Some exchanges exceed the service's retained detail limit.",
+            ));
+        }
         if state.live.archive_before().is_some() {
             panes.notices.push(line(
                 "Earlier exchanges available; loading while following.",

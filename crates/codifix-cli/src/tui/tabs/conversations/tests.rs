@@ -582,3 +582,91 @@ async fn observation_reads_heartbeat_without_polling_exchanges_on_other_tabs() {
     app.observation_tick(&api);
     assert!(!app.conversations.exchange_busy);
 }
+
+#[test]
+fn directional_panes_follow_actual_sender_and_keep_timestamp_and_identity() {
+    for direction in ["outgoing", "incoming"] {
+        let mut s = state();
+        s.detail = Some(live_item(
+            8,
+            direction,
+            &[
+                (1, "request", "Question"),
+                (2, "clarification", "Clarify"),
+                (3, "answer", "Details"),
+                (4, "result", "Reply"),
+            ],
+        ));
+        let view = panes::agent(&s, false);
+        let outgoing = view
+            .outgoing
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join("\n");
+        let incoming = view
+            .incoming
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(outgoing.contains("workshop"));
+        assert!(incoming.contains("homelab"));
+        let (request, reply) = if direction == "outgoing" {
+            (&outgoing, &incoming)
+        } else {
+            (&incoming, &outgoing)
+        };
+        assert!(request.contains("Question") && request.contains("Details"));
+        assert!(reply.contains("Clarify") && reply.contains("Reply"));
+        assert!(request.contains("1970-01-01T00:00:01+00:00"));
+    }
+}
+
+#[test]
+fn directional_panes_reach_long_tails_at_approved_viewport_sizes() {
+    for (width, height) in [(120, 24), (80, 14), (1, 1)] {
+        let mut s = state();
+        let body = format!("{} FINAL_REPLY", "long message ".repeat(300));
+        s.detail = Some(live_item(
+            9,
+            "outgoing",
+            &[(1, "request", "Question"), (2, "result", &body)],
+        ));
+        let view = panes::agent(&s, false);
+        let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+        terminal
+            .draw(|f| {
+                let end = view.limit(f.area());
+                panes::draw(f, view, f.area(), end);
+            })
+            .unwrap();
+        if width > 1 {
+            let text = terminal
+                .backend()
+                .buffer()
+                .content
+                .iter()
+                .map(|cell| cell.symbol())
+                .collect::<String>();
+            assert!(text.contains("FINAL_REPLY"));
+            assert!(text.contains("Outgoing"));
+            assert!(text.contains("Incoming"));
+            assert!(text.contains("Question"));
+        }
+    }
+}
+
+#[test]
+fn directional_inbox_hides_retained_detail_without_human_session() {
+    let mut s = state();
+    s.inbox.detail = Some(json!({"messages":[{"role":"human","body":"private sentinel"}]}));
+    let view = panes::inbox(&s);
+    assert!(view.outgoing.is_empty() && view.incoming.is_empty());
+    assert!(
+        !view
+            .notices
+            .iter()
+            .any(|line| line.to_string().contains("private sentinel"))
+    );
+}
