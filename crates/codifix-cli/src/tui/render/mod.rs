@@ -7,7 +7,7 @@ use ratatui::{
     layout::{Constraint, Direction, Layout},
     style::{Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, Borders, Paragraph, Tabs, Wrap},
+    widgets::{Block, Paragraph, Tabs},
 };
 
 use super::{
@@ -52,284 +52,93 @@ pub(in crate::tui) fn draw(frame: &mut ratatui::Frame<'_>, app: &App) {
     let chunks = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
-            Constraint::Length(3),
-            Constraint::Length(3),
-            Constraint::Min(10),
+            Constraint::Length(1),
+            Constraint::Length(1),
+            Constraint::Min(1),
             Constraint::Length(footer_height(app.meta.profile, companion.is_some())),
         ])
         .split(frame.area());
 
-    let (visible_tabs, selected_tab) =
-        tab_window(app.active_tab, chunks[0].width.saturating_sub(2));
-    let titles = visible_tabs
-        .into_iter()
-        .map(|tab| Line::from(Span::styled(tab.label(), Style::default().fg(Theme::TEXT))))
+    let titles = VISIBLE_TABS
+        .iter()
+        .map(|tab| Line::from(tab.label()))
         .collect::<Vec<_>>();
-    let mut title = match app.meta.profile {
-        Profile::Dev => format!("Codifix TUI [dev] - project {}", app.project),
-        Profile::Prod => format!("Codifix TUI - project {}", app.project),
+    let profile = if app.meta.profile == Profile::Dev {
+        " [dev]"
+    } else {
+        ""
     };
-    if let Some(area) = &app.meta.area {
-        title.push_str(&format!(
-            " | {} | {} | v{}",
-            area.name,
-            area.instance_id,
-            env!("CARGO_PKG_VERSION")
-        ));
-    }
+    let area = app
+        .meta
+        .area
+        .as_ref()
+        .map(|area| format!(" · {}", area.name))
+        .unwrap_or_default();
+    let context = format!(
+        "Codifix{profile} · {}{area} · v{}",
+        app.project,
+        env!("CARGO_PKG_VERSION")
+    );
+    frame.render_widget(
+        Paragraph::new(context).style(Style::default().fg(Theme::MUTED)),
+        chunks[0],
+    );
     let tabs = Tabs::new(titles)
-        .select(selected_tab)
-        .block(themed_block(title).borders(Borders::ALL))
+        .select(app.active_tab.index())
+        .divider(" ")
         .style(Style::default().fg(Theme::MUTED).bg(Theme::PANEL))
         .highlight_style(
             Style::default()
                 .fg(Theme::SELECTION_FG)
-                .bg(Theme::ACCENT)
+                .bg(Theme::SELECTION_BG)
                 .add_modifier(Modifier::BOLD),
         );
-    frame.render_widget(tabs, chunks[0]);
+    frame.render_widget(tabs, chunks[1]);
 
     let control_line = if app.chrome.help.help_open {
-        Line::from(vec![
-            accent_span("back "),
-            Span::styled("h/Esc  ", Style::default().fg(Theme::TEXT)),
-            accent_span("scroll "),
-            Span::styled("j/k PgUp/PgDn  ", Style::default().fg(Theme::TEXT)),
-            accent_span("jump "),
-            Span::styled("Home/End  ", Style::default().fg(Theme::TEXT)),
-            Span::styled(
-                format!("showing {} help", app.chrome.help.help_tab.label()),
-                Style::default().fg(Theme::MUTED),
-            ),
-        ])
+        Line::from("Esc back · j/k scroll · PgUp/PgDn page · Home/End jump")
     } else {
-        let mut spans = match app.active_tab {
-            TabKind::Conversations => vec![Span::raw(if app.conversations.my_inbox_selected() {
-                "v view  r refresh  Enter open  i sign in  o sign out"
-            } else if app.conversations.live_selected() {
-                "PgUp scroll back  End follow live  / peer  m tasks  r refresh"
-            } else if app.conversations.exchange_open() {
-                "j/k scroll  PgUp/PgDn page  m transcript/details  Esc back  r refresh"
-            } else {
-                "j/k select  Enter open  / peer  PgDn older  v Inbox  r refresh"
-            })],
-            TabKind::Offline => vec![Span::raw(
-                "r refresh  j/k subscription  / question  Enter search  d/u scroll",
-            )],
-            TabKind::Supervisor => vec![Span::raw(
-                "r refresh  PgDn next history  Home first page  j/k scroll",
-            )],
-            TabKind::Jobs => vec![Span::raw(
-                "r refresh  s filter  j/k select  Enter inspect  R retry  PgDn next  d scroll",
-            )],
-            TabKind::Resume => vec![
-                accent_span("refresh "),
-                Span::styled("r  ", Style::default().fg(Theme::TEXT)),
-                accent_span("scroll "),
-                Span::styled("j/k PgUp/PgDn Home", Style::default().fg(Theme::TEXT)),
-            ],
-            TabKind::Memories => vec![
-                accent_span("search=/ "),
-                Span::styled(
-                    display_filter(&app.filters.text),
-                    Style::default().fg(Theme::TEXT),
-                ),
-                Span::raw("  "),
-                accent_span("tag=g "),
-                Span::styled(
-                    display_filter(&app.filters.tag),
-                    Style::default().fg(Theme::TEXT),
-                ),
-                Span::raw("  "),
-                accent_span("status=s "),
-                status_span(app.filters.status.label()),
-                Span::raw("  "),
-                accent_span("type=t "),
-                memory_type_span_from_label(app.filters.memory_type.label()),
-                Span::raw("  "),
-                accent_span("focus "),
-                Span::styled(
-                    match app.memories.memories_focus {
-                        MemoriesFocus::List => "list",
-                        MemoriesFocus::Detail => "detail",
-                    },
-                    Style::default()
-                        .fg(match app.memories.memories_focus {
-                            MemoriesFocus::List => Theme::ACCENT,
-                            MemoriesFocus::Detail => Theme::ACCENT_STRONG,
-                        })
-                        .add_modifier(Modifier::BOLD),
-                ),
-                Span::raw("  "),
-                Span::styled(
-                    match app.memories.memories_focus {
-                        MemoriesFocus::List => {
-                            "Enter=detail  j/k=select  PgUp/PgDn/Home/End=scroll  clear=x curate=c reindex=i reembed=e archive=a delete=D history=H"
-                        }
-                        MemoriesFocus::Detail => {
-                            "Enter/Esc=list  j/k=scroll  PgUp/PgDn/Home/End=scroll  clear=x curate=c reindex=i reembed=e archive=a delete=D history=H"
-                        }
-                    },
-                    Style::default().fg(Theme::MUTED),
-                ),
-            ],
-            TabKind::Agents => vec![
-                accent_span("auto-refresh "),
-                Span::styled("2s  ", Style::default().fg(Theme::TEXT)),
-                accent_span("select "),
-                Span::styled("j/k  ", Style::default().fg(Theme::TEXT)),
-                accent_span("detail "),
-                Span::styled("PgUp/PgDn Home  ", Style::default().fg(Theme::TEXT)),
-                Span::styled(
-                    "read-only agent/session monitor inspired by abtop",
-                    Style::default().fg(Theme::MUTED),
-                ),
-            ],
-            TabKind::Query => vec![
-                accent_span("new=Enter/? "),
-                Span::styled(
-                    display_filter(&current_query_display(app)),
-                    Style::default().fg(Theme::TEXT),
-                ),
-                Span::raw("  "),
-                Span::styled("j/k move result", Style::default().fg(Theme::MUTED)),
-                Span::raw("  "),
-                Span::styled(
-                    "Up/Down history while editing",
-                    Style::default().fg(Theme::MUTED),
-                ),
-            ],
-            TabKind::Activity => vec![
-                accent_span("brief "),
-                Span::styled(
-                    "g deterministic / L llm  ",
-                    Style::default().fg(Theme::TEXT),
-                ),
-                accent_span("audit "),
-                Span::styled("A  ", Style::default().fg(Theme::TEXT)),
-                accent_span("refresh "),
-                Span::styled("r  ", Style::default().fg(Theme::TEXT)),
-                accent_span("move "),
-                Span::styled("j/k PgUp/PgDn", Style::default().fg(Theme::TEXT)),
-            ],
-            TabKind::Errors => vec![
-                accent_span("refresh "),
-                Span::styled("r  ", Style::default().fg(Theme::TEXT)),
-                accent_span("move "),
-                Span::styled("j/k  ", Style::default().fg(Theme::TEXT)),
-                accent_span("detail "),
-                Span::styled("PgUp/PgDn Home  ", Style::default().fg(Theme::TEXT)),
-                Span::styled(
-                    "persisted backend diagnostics plus session-local TUI errors",
-                    Style::default().fg(Theme::MUTED),
-                ),
-            ],
-            TabKind::Project => vec![
-                accent_span("scroll "),
-                Span::styled("j/k  ", Style::default().fg(Theme::TEXT)),
-                accent_span("page "),
-                Span::styled("PgUp/PgDn  ", Style::default().fg(Theme::TEXT)),
-                accent_span("jump "),
-                Span::styled("Home", Style::default().fg(Theme::TEXT)),
-            ],
-            TabKind::Review => vec![
-                accent_span("move "),
-                Span::styled("j/k [ ]  ", Style::default().fg(Theme::TEXT)),
-                accent_span("approve "),
-                Span::styled("y  ", Style::default().fg(Theme::TEXT)),
-                accent_span("reject "),
-                Span::styled("n  ", Style::default().fg(Theme::TEXT)),
-                accent_span("policy "),
-                Span::styled("p  ", Style::default().fg(Theme::TEXT)),
-                accent_span("refresh "),
-                Span::styled("r", Style::default().fg(Theme::TEXT)),
-            ],
-            TabKind::Watchers => vec![
-                Span::raw("c watchers/companions  Enter peer exchanges  r refresh  "),
-                accent_span("scroll "),
-                Span::styled("j/k  ", Style::default().fg(Theme::TEXT)),
-                accent_span("page "),
-                Span::styled("PgUp/PgDn  ", Style::default().fg(Theme::TEXT)),
-                accent_span("jump "),
-                Span::styled("Home", Style::default().fg(Theme::TEXT)),
-            ],
-            TabKind::Skills => vec![
-                accent_span("move "),
-                Span::styled("j/k  ", Style::default().fg(Theme::TEXT)),
-                accent_span("filter "),
-                Span::styled("f/F  ", Style::default().fg(Theme::TEXT)),
-                accent_span("detail "),
-                Span::styled("PgUp/PgDn Home  ", Style::default().fg(Theme::TEXT)),
-                accent_span("repair "),
-                Span::styled("u  ", Style::default().fg(Theme::TEXT)),
-                accent_span("refresh "),
-                Span::styled("r", Style::default().fg(Theme::TEXT)),
-            ],
-            TabKind::Automations => vec![
-                accent_span("move "),
-                Span::styled("j/k  ", Style::default().fg(Theme::TEXT)),
-                accent_span("detail "),
-                Span::styled("PgUp/PgDn Home  ", Style::default().fg(Theme::TEXT)),
-                accent_span("refresh "),
-                Span::styled("r", Style::default().fg(Theme::TEXT)),
-            ],
-            TabKind::Embeddings => vec![
-                accent_span("move "),
-                Span::styled("j/k  ", Style::default().fg(Theme::TEXT)),
-                accent_span("toggle "),
-                Span::styled("Enter  ", Style::default().fg(Theme::TEXT)),
-                accent_span("create "),
-                Span::styled("c  ", Style::default().fg(Theme::TEXT)),
-                accent_span("embed "),
-                Span::styled("e  ", Style::default().fg(Theme::TEXT)),
-                accent_span("reindex "),
-                Span::styled("I  ", Style::default().fg(Theme::TEXT)),
-                accent_span("refresh "),
-                Span::styled("r", Style::default().fg(Theme::TEXT)),
-            ],
-        };
-        spans.push(Span::raw("  "));
-        spans.push(accent_span("help "));
-        spans.push(Span::styled("h", Style::default().fg(Theme::TEXT)));
-        Line::from(spans)
-    };
-    let filter_bar = Paragraph::new(vec![control_line])
-        .style(Style::default().bg(Theme::PANEL_ALT))
-        .block(themed_block(if app.chrome.help.help_open {
-            "Help Controls"
-        } else {
-            match &app.chrome.input_mode {
-                InputMode::Normal => "Controls",
-                InputMode::Search(value) => {
-                    if value.is_empty() {
-                        "Search Input"
-                    } else {
-                        "Search Input (editing)"
-                    }
-                }
-                InputMode::Tag(value) => {
-                    if value.is_empty() {
-                        "Tag Filter Input"
-                    } else {
-                        "Tag Filter Input (editing)"
-                    }
-                }
-                InputMode::Query(value) => {
-                    if value.is_empty() {
-                        "Query Input"
-                    } else {
-                        "Query Input (editing)"
-                    }
+        let local = match app.active_tab {
+            TabKind::More => "↑/↓ j/k select · Enter open",
+            TabKind::Memories => "j/k select · Enter detail · / search",
+            TabKind::Activity => "j/k select · g brief · A audit",
+            TabKind::Query => "Enter ask · j/k select",
+            TabKind::Review => "j/k select · Enter review",
+            TabKind::Conversations => {
+                if app.conversations.my_inbox_selected() {
+                    "Enter open · v view · i sign in · o sign out"
+                } else {
+                    "Enter open · / peer · v Inbox · r refresh"
                 }
             }
-        }));
-    frame.render_widget(filter_bar, chunks[1]);
+            TabKind::Jobs => "j/k select · Enter inspect · R retry",
+            TabKind::Offline => "/ question · Enter search · r refresh",
+            TabKind::Supervisor => "j/k scroll · r refresh · PgDn history",
+            TabKind::Resume => "j/k scroll · r refresh",
+            TabKind::Agents => "j/k select · PgUp/PgDn detail",
+            TabKind::Errors => "j/k select · r refresh",
+            TabKind::Project => "j/k scroll · r refresh",
+            TabKind::Watchers => "j/k scroll · r refresh",
+            TabKind::Skills => "j/k select · Enter inspect",
+            TabKind::Automations => "j/k select · Enter inspect",
+            TabKind::Embeddings => "j/k select · Enter inspect · r refresh",
+        };
+        let back = if app.active_tab.is_more_view() {
+            " · Esc More"
+        } else {
+            ""
+        };
+        Line::from(format!("{local}{back} · Tab next · h help · q quit"))
+    };
 
     if app.chrome.help.help_open {
         draw_help_tab(frame, app, chunks[2]);
+    } else if app.active_tab == TabKind::More {
+        draw_more_menu(frame, app, chunks[2]);
     } else if app.service.health_ok {
         let tab_ctx = TabRenderContext::new(app);
         match app.active_tab {
+            TabKind::More => unreachable!("More is rendered independently of backend health"),
             TabKind::Jobs => super::tabs::jobs::draw(frame, app, chunks[2]),
             TabKind::Supervisor => super::tabs::supervisor::draw(frame, app, chunks[2]),
             TabKind::Offline => super::tabs::offline::draw(frame, app, chunks[2]),
@@ -352,72 +161,117 @@ pub(in crate::tui) fn draw(frame: &mut ratatui::Frame<'_>, app: &App) {
     }
 
     let footer_chunks = Layout::vertical([
-        Constraint::Length(3),
+        Constraint::Length(1),
+        Constraint::Length(1),
         Constraint::Length(1),
         Constraint::Length(u16::from(companion.is_some())),
         Constraint::Length(u16::from(app.meta.profile == Profile::Dev)),
     ])
     .split(chunks[3]);
-
-    let footer = Paragraph::new(app.chrome.status_message.clone())
-        .style(status_message_style(app))
-        .wrap(Wrap { trim: false })
-        .block(themed_block("Status"));
-    frame.render_widget(footer, footer_chunks[0]);
-    draw_bottom_status_bar(frame, app, footer_chunks[1]);
+    frame.render_widget(
+        Paragraph::new(control_line).style(Style::default().fg(Theme::MUTED).bg(Theme::PANEL_ALT)),
+        footer_chunks[0],
+    );
+    frame.render_widget(
+        Paragraph::new(app.chrome.status_message.as_str()).style(status_message_style(app)),
+        footer_chunks[1],
+    );
+    draw_bottom_status_bar(frame, app, footer_chunks[2]);
     if let Some((version, freshness)) = companion {
-        draw_companion_status_bar(frame, version.as_deref(), freshness, footer_chunks[2]);
+        draw_companion_status_bar(frame, version.as_deref(), freshness, footer_chunks[3]);
     }
     if app.meta.profile == Profile::Dev {
-        draw_dev_status_bar(frame, app, footer_chunks[3]);
+        draw_dev_status_bar(frame, app, footer_chunks[4]);
     }
 }
 
-/// Keep the active tab visible even in an 80-column terminal.
-fn tab_window(active: TabKind, width: u16) -> (Vec<TabKind>, usize) {
-    let selected = active.index();
-    let mut start = selected;
-    let mut end = selected + 1;
-    let mut used = active.label().chars().count() + 2;
-    loop {
-        let previous = start
-            .checked_sub(1)
-            .map(|i| VISIBLE_TABS[i].label().chars().count() + 3);
-        if let Some(cost) = previous.filter(|cost| used + cost <= usize::from(width)) {
-            start -= 1;
-            used += cost;
+/// Group headings occupy rows but selection indexes only destinations.
+fn draw_more_menu(frame: &mut ratatui::Frame<'_>, app: &App, area: ratatui::layout::Rect) {
+    let mut lines = Vec::new();
+    let mut group = "";
+    let mut selected_row = 0;
+    for (index, (_, heading, label, description)) in MORE_ENTRIES.iter().enumerate() {
+        if *heading != group {
+            group = heading;
+            lines.push(Line::from(Span::styled(
+                *heading,
+                Style::default()
+                    .fg(Theme::ACCENT)
+                    .add_modifier(Modifier::BOLD),
+            )));
+        }
+        let selected = index == app.chrome.more_selected;
+        if selected {
+            selected_row = lines.len();
+        }
+        let style = if selected {
+            Style::default()
+                .fg(Theme::SELECTION_FG)
+                .bg(Theme::SELECTION_BG)
         } else {
-            break;
-        }
-        if end < VISIBLE_TABS.len() {
-            let cost = VISIBLE_TABS[end].label().chars().count() + 3;
-            if used + cost <= usize::from(width) {
-                end += 1;
-                used += cost;
-            }
-        }
+            Style::default().fg(Theme::TEXT)
+        };
+        lines.push(Line::from(vec![
+            Span::styled(
+                format!("{} {label:<18}", if selected { "›" } else { " " }),
+                style,
+            ),
+            Span::styled(
+                format!(" {description}"),
+                if selected {
+                    style
+                } else {
+                    Style::default().fg(Theme::MUTED)
+                },
+            ),
+        ]));
     }
-    while end < VISIBLE_TABS.len() {
-        let cost = VISIBLE_TABS[end].label().chars().count() + 3;
-        if used + cost > usize::from(width) {
-            break;
-        }
-        used += cost;
-        end += 1;
-    }
-    (VISIBLE_TABS[start..end].to_vec(), selected - start)
+    let block = themed_block("More");
+    let visible = block.inner(area).height as usize;
+    let scroll = selected_row.saturating_sub(visible.saturating_sub(1));
+    frame.render_widget(
+        Paragraph::new(lines)
+            .block(block)
+            .scroll((scroll as u16, 0)),
+        area,
+    );
 }
 
 #[cfg(test)]
 mod navigation_tests {
     use super::*;
+
     #[test]
-    fn active_tab_stays_in_window_at_every_width() {
-        for width in [1, 20, 40, 80, 160, 300] {
-            for tab in VISIBLE_TABS {
-                let (tabs, selected) = tab_window(tab, width);
-                assert_eq!(tabs[selected], tab);
-            }
+    fn primary_tabs_fit_eighty_columns() {
+        let width: usize = VISIBLE_TABS.iter().map(|tab| tab.label().len() + 3).sum();
+        assert!(width <= 80);
+        assert_eq!(
+            VISIBLE_TABS.map(TabKind::label),
+            [
+                "Memories",
+                "Activity",
+                "Query",
+                "Review",
+                "Conversations",
+                "More"
+            ]
+        );
+    }
+
+    #[test]
+    fn more_has_only_flat_selectable_destinations() {
+        assert_eq!(MORE_ENTRIES.len(), 11);
+        assert_eq!(
+            MORE_ENTRIES
+                .iter()
+                .filter(|entry| entry.1 == "Project work")
+                .count(),
+            3
+        );
+        for (tab, _, label, description) in MORE_ENTRIES {
+            assert!(tab.is_more_view());
+            assert!(!label.is_empty() && !description.is_empty());
+            assert_eq!(tab.index(), TabKind::More.index());
         }
     }
 }

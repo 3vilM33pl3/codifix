@@ -70,6 +70,7 @@ pub(super) struct ServiceState {
 }
 
 pub(super) struct UiChrome {
+    pub(in crate::tui) more_selected: usize,
     pub(in crate::tui) help: HelpState,
     pub(in crate::tui) ui_status: UiStatus,
     pub(in crate::tui) status_message: String,
@@ -551,25 +552,86 @@ pub(super) enum TabKind {
     Supervisor,
     Offline,
     Conversations,
+    More,
 }
 
-pub(super) const VISIBLE_TABS: [TabKind; 16] = [
+pub(super) const VISIBLE_TABS: [TabKind; 6] = [
     TabKind::Memories,
-    TabKind::Agents,
-    TabKind::Query,
     TabKind::Activity,
-    TabKind::Errors,
-    TabKind::Project,
+    TabKind::Query,
     TabKind::Review,
-    TabKind::Watchers,
-    TabKind::Skills,
-    TabKind::Automations,
-    TabKind::Embeddings,
-    TabKind::Resume,
-    TabKind::Jobs,
-    TabKind::Supervisor,
-    TabKind::Offline,
     TabKind::Conversations,
+    TabKind::More,
+];
+
+/// Flat destinations; headings are metadata, never selectable rows.
+pub(in crate::tui) const MORE_ENTRIES: [(TabKind, &str, &str, &str); 11] = [
+    (
+        TabKind::Project,
+        "Project work",
+        "Project overview",
+        "Project health and configuration",
+    ),
+    (
+        TabKind::Resume,
+        "Project work",
+        "Resume",
+        "Pick up your last checkpoint",
+    ),
+    (
+        TabKind::Offline,
+        "Project work",
+        "Offline",
+        "Local subscriptions and search",
+    ),
+    (
+        TabKind::Agents,
+        "Runtime monitoring",
+        "Agents",
+        "Active agents and sessions",
+    ),
+    (
+        TabKind::Watchers,
+        "Runtime monitoring",
+        "Watchers",
+        "Watchers and companions",
+    ),
+    (
+        TabKind::Jobs,
+        "Runtime monitoring",
+        "Jobs",
+        "Background work and retries",
+    ),
+    (
+        TabKind::Errors,
+        "Runtime monitoring",
+        "Errors",
+        "Failures and diagnostics",
+    ),
+    (
+        TabKind::Automations,
+        "Automation & policy",
+        "Automations",
+        "Scheduled capture and loops",
+    ),
+    (
+        TabKind::Supervisor,
+        "Automation & policy",
+        "Supervisor",
+        "Policies and execution history",
+    ),
+    (
+        TabKind::Skills,
+        "Maintenance",
+        "Skills",
+        "Installed skills and updates",
+    ),
+    (
+        TabKind::Embeddings,
+        "Maintenance",
+        "Embeddings",
+        "Embedding spaces and coverage",
+    ),
 ];
 
 impl TabKind {
@@ -591,70 +653,27 @@ impl TabKind {
             Self::Supervisor => "Supervisor",
             Self::Offline => "Offline",
             Self::Conversations => "Conversations",
+            Self::More => "More",
         }
     }
 
     pub(in crate::tui) fn next(self) -> Self {
-        match self {
-            Self::Memories => Self::Agents,
-            Self::Agents => Self::Query,
-            Self::Query => Self::Activity,
-            Self::Activity => Self::Errors,
-            Self::Errors => Self::Project,
-            Self::Project => Self::Review,
-            Self::Review => Self::Watchers,
-            Self::Watchers => Self::Skills,
-            Self::Skills => Self::Automations,
-            Self::Automations => Self::Embeddings,
-            Self::Embeddings => Self::Resume,
-            Self::Resume => Self::Jobs,
-            Self::Jobs => Self::Supervisor,
-            Self::Supervisor => Self::Offline,
-            Self::Offline => Self::Conversations,
-            Self::Conversations => Self::Memories,
-        }
+        VISIBLE_TABS[(self.index() + 1) % VISIBLE_TABS.len()]
     }
 
     pub(in crate::tui) fn prev(self) -> Self {
-        match self {
-            Self::Memories => Self::Conversations,
-            Self::Agents => Self::Memories,
-            Self::Query => Self::Agents,
-            Self::Activity => Self::Query,
-            Self::Errors => Self::Activity,
-            Self::Project => Self::Errors,
-            Self::Review => Self::Project,
-            Self::Watchers => Self::Review,
-            Self::Skills => Self::Watchers,
-            Self::Automations => Self::Skills,
-            Self::Embeddings => Self::Automations,
-            Self::Resume => Self::Embeddings,
-            Self::Jobs => Self::Resume,
-            Self::Supervisor => Self::Jobs,
-            Self::Offline => Self::Supervisor,
-            Self::Conversations => Self::Offline,
-        }
+        VISIBLE_TABS[(self.index() + VISIBLE_TABS.len() - 1) % VISIBLE_TABS.len()]
     }
 
     pub(in crate::tui) fn index(self) -> usize {
-        match self {
-            Self::Memories => 0,
-            Self::Agents => 1,
-            Self::Query => 2,
-            Self::Activity => 3,
-            Self::Errors => 4,
-            Self::Project => 5,
-            Self::Review => 6,
-            Self::Watchers => 7,
-            Self::Skills => 8,
-            Self::Automations => 9,
-            Self::Embeddings => 10,
-            Self::Resume => 11,
-            Self::Jobs => 12,
-            Self::Supervisor => 13,
-            Self::Offline => 14,
-            Self::Conversations => 15,
-        }
+        VISIBLE_TABS
+            .iter()
+            .position(|tab| *tab == self)
+            .unwrap_or(5)
+    }
+
+    pub(in crate::tui) fn is_more_view(self) -> bool {
+        self != Self::More && self.index() == Self::More.index()
     }
 }
 

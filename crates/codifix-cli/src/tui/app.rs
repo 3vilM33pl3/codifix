@@ -618,6 +618,7 @@ impl App {
                 relay_discovery_enabled,
             },
             chrome: UiChrome {
+                more_selected: 0,
                 needs_memories_refresh: false,
                 help: HelpState {
                     help_open: false,
@@ -652,6 +653,9 @@ impl App {
         let became_agents = tab == TabKind::Agents && self.active_tab != TabKind::Agents;
         let became_embeddings =
             tab == TabKind::Embeddings && self.active_tab != TabKind::Embeddings;
+        if let Some(index) = MORE_ENTRIES.iter().position(|entry| entry.0 == tab) {
+            self.chrome.more_selected = index;
+        }
         self.active_tab = tab;
         self.agents
             .agents_tab_visible
@@ -1650,6 +1654,40 @@ impl App {
             return Ok(false);
         }
 
+        // More is a flat menu. Consume only its own movement/open keys so
+        // global quit, refresh and help retain their established handling.
+        if self.active_tab == TabKind::More && key.modifiers.is_empty() {
+            match key.code {
+                KeyCode::Down | KeyCode::Char('j') => {
+                    self.chrome.more_selected =
+                        (self.chrome.more_selected + 1) % MORE_ENTRIES.len();
+                    self.chrome.needs_redraw = true;
+                    return Ok(false);
+                }
+                KeyCode::Up | KeyCode::Char('k') => {
+                    self.chrome.more_selected =
+                        (self.chrome.more_selected + MORE_ENTRIES.len() - 1) % MORE_ENTRIES.len();
+                    self.chrome.needs_redraw = true;
+                    return Ok(false);
+                }
+                KeyCode::Enter => {
+                    let tab = MORE_ENTRIES[self.chrome.more_selected].0;
+                    self.set_active_tab(tab);
+                    if tab == TabKind::Resume && !self.resume.resume_loaded {
+                        self.request_resume_refresh(api, false);
+                    }
+                    self.chrome.needs_redraw = true;
+                    return Ok(false);
+                }
+                KeyCode::Esc => {
+                    self.set_active_tab(TabKind::Memories);
+                    self.chrome.needs_redraw = true;
+                    return Ok(false);
+                }
+                _ => {}
+            }
+        }
+
         if self.active_tab == TabKind::Conversations
             && key.code == KeyCode::Char('r')
             && self.conversations.my_inbox_selected()
@@ -1725,6 +1763,13 @@ impl App {
                     return Ok(false);
                 }
             }
+        }
+
+        // Local overlays and editors above get first refusal on Escape.
+        if key.code == KeyCode::Esc && self.active_tab.is_more_view() {
+            self.set_active_tab(TabKind::More);
+            self.chrome.needs_redraw = true;
+            return Ok(false);
         }
 
         match key.code {

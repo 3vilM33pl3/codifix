@@ -75,7 +75,7 @@ pub(in crate::tui) fn dispatch_update(
         TabKind::Automations => automations::update(event, &mut app.automations, &mut ctx),
         TabKind::Embeddings => embeddings::update(event, &mut app.embeddings, &mut ctx),
         TabKind::Resume => resume::update(event, &mut app.resume, &mut ctx),
-        TabKind::Jobs => TabAction::None,
+        TabKind::More | TabKind::Jobs => TabAction::None,
         TabKind::Supervisor => TabAction::None,
         TabKind::Offline | TabKind::Conversations => TabAction::None,
     }

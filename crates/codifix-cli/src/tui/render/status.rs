@@ -265,7 +265,7 @@ pub(in crate::tui) fn status_message_style(app: &App) -> Style {
 }
 
 pub(in crate::tui) fn footer_height(profile: Profile, show_companion: bool) -> u16 {
-    4 + u16::from(profile == Profile::Dev) + u16::from(show_companion)
+    3 + u16::from(profile == Profile::Dev) + u16::from(show_companion)
 }
 
 pub(super) fn draw_companion_status_bar(

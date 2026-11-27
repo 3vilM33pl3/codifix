@@ -9,20 +9,20 @@ use ratatui::{
 pub(crate) struct Theme;
 
 impl Theme {
-    pub(crate) const BACKGROUND: Color = Color::Rgb(12, 18, 28);
-    pub(crate) const PANEL: Color = Color::Rgb(22, 31, 46);
-    pub(crate) const PANEL_ALT: Color = Color::Rgb(28, 39, 58);
-    pub(crate) const BORDER: Color = Color::Rgb(74, 94, 122);
-    pub(crate) const TITLE: Color = Color::Rgb(146, 195, 255);
-    pub(crate) const TEXT: Color = Color::Rgb(230, 236, 245);
-    pub(crate) const MUTED: Color = Color::Rgb(150, 165, 186);
-    pub(crate) const ACCENT: Color = Color::Rgb(92, 194, 255);
+    pub(crate) const BACKGROUND: Color = Color::Rgb(16, 26, 28);
+    pub(crate) const PANEL: Color = Color::Rgb(20, 35, 38);
+    pub(crate) const PANEL_ALT: Color = Color::Rgb(29, 48, 50);
+    pub(crate) const BORDER: Color = Color::Rgb(53, 79, 76);
+    pub(crate) const TITLE: Color = Color::Rgb(166, 233, 199);
+    pub(crate) const TEXT: Color = Color::Rgb(235, 243, 234);
+    pub(crate) const MUTED: Color = Color::Rgb(165, 185, 178);
+    pub(crate) const ACCENT: Color = Color::Rgb(166, 233, 199);
     pub(crate) const ACCENT_STRONG: Color = Color::Rgb(255, 196, 85);
     pub(crate) const SUCCESS: Color = Color::Rgb(104, 211, 145);
     pub(crate) const WARNING: Color = Color::Rgb(255, 187, 92);
     pub(crate) const DANGER: Color = Color::Rgb(255, 122, 122);
-    pub(crate) const SELECTION_BG: Color = Color::Rgb(61, 96, 153);
-    pub(crate) const SELECTION_FG: Color = Color::Rgb(250, 251, 255);
+    pub(crate) const SELECTION_BG: Color = Color::Rgb(37, 69, 62);
+    pub(crate) const SELECTION_FG: Color = Color::Rgb(235, 243, 234);
 }
 
 pub(crate) fn themed_block<'a>(title: impl Into<Line<'a>>) -> Block<'a> {

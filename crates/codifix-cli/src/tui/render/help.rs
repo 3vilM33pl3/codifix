@@ -63,6 +63,7 @@ pub(in crate::tui) fn tab_help_lines(tab: TabKind) -> Vec<Line<'static>> {
 
 pub(in crate::tui) fn tab_help_markdown(tab: TabKind) -> &'static str {
     match tab {
+        TabKind::More => include_str!("../help/more.md"),
         TabKind::Memories => include_str!("../help/memories.md"),
         TabKind::Agents => include_str!("../help/agents.md"),
         TabKind::Query => include_str!("../help/query.md"),
