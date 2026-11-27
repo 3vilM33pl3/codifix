@@ -120,6 +120,8 @@ pub(in crate::tui) struct QueryViewport {
     pub(in crate::tui) answer_scroll: std::cell::Cell<usize>,
     pub(in crate::tui) detail_scroll: std::cell::Cell<usize>,
     pub(in crate::tui) answer_limit: std::cell::Cell<usize>,
+    pub(in crate::tui) answer_page: std::cell::Cell<usize>,
+    pub(in crate::tui) detail_page: std::cell::Cell<usize>,
     pub(in crate::tui) detail_limit: std::cell::Cell<usize>,
     pub(in crate::tui) detail_focus: bool,
 }

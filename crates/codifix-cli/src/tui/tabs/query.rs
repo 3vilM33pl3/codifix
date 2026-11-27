@@ -193,6 +193,7 @@ pub(in crate::tui) fn draw_query_tab(
         !app.query.query_viewport.detail_focus,
         &app.query.query_viewport.answer_scroll,
         &app.query.query_viewport.answer_limit,
+        &app.query.query_viewport.answer_page,
     );
 
     let header = Row::new(["#", "Summary", "Type", "Match", "Score"]).style(
@@ -433,6 +434,7 @@ pub(in crate::tui) fn draw_query_tab(
         app.query.query_viewport.detail_focus,
         &app.query.query_viewport.detail_scroll,
         &app.query.query_viewport.detail_limit,
+        &app.query.query_viewport.detail_page,
     );
 }
 
@@ -451,14 +453,23 @@ pub(in crate::tui) fn update(
             }
             KeyCode::PageDown | KeyCode::PageUp | KeyCode::Home | KeyCode::End => {
                 let viewport = &state.query_viewport;
-                let (scroll, limit) = if viewport.detail_focus {
-                    (&viewport.detail_scroll, viewport.detail_limit.get())
+                let (scroll, limit, page) = if viewport.detail_focus {
+                    (
+                        &viewport.detail_scroll,
+                        viewport.detail_limit.get(),
+                        viewport.detail_page.get(),
+                    )
                 } else {
-                    (&viewport.answer_scroll, viewport.answer_limit.get())
+                    (
+                        &viewport.answer_scroll,
+                        viewport.answer_limit.get(),
+                        viewport.answer_page.get(),
+                    )
                 };
+                let step = page.saturating_sub(1).max(1);
                 scroll.set(match key.code {
-                    KeyCode::PageDown => scroll.get().saturating_add(8).min(limit),
-                    KeyCode::PageUp => scroll.get().saturating_sub(8),
+                    KeyCode::PageDown => scroll.get().saturating_add(step).min(limit),
+                    KeyCode::PageUp => scroll.get().saturating_sub(step),
                     KeyCode::End => limit,
                     _ => 0,
                 });
@@ -513,10 +524,12 @@ fn draw_query_text(
     focused: bool,
     scroll: &std::cell::Cell<usize>,
     limit: &std::cell::Cell<usize>,
+    page: &std::cell::Cell<usize>,
 ) {
     let lines = query_expand_lines(lines);
     let block = section_bar(title, focused);
     let inner = block.inner(area);
+    page.set(usize::from(inner.height).max(1));
     let paragraph = Paragraph::new(lines.clone()).wrap(Wrap { trim: false });
     let end = paragraph
         .line_count(inner.width)
