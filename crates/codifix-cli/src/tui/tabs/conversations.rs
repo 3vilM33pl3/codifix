@@ -519,6 +519,9 @@ impl App {
                 KeyCode::Char('c') => {
                     self.watchers.companion_focus = !self.watchers.companion_focus
                 }
+                KeyCode::Esc if self.watchers.companion_focus => {
+                    self.watchers.companion_focus = false;
+                }
                 KeyCode::Char('r') => {
                     self.observation_request(api, Read::Companion);
                     self.observation_request(api, Read::Page(None));

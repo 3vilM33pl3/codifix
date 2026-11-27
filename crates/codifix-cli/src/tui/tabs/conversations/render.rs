@@ -228,13 +228,6 @@ fn draw_live(frame: &mut ratatui::Frame<'_>, state: &ConversationsState, area: R
     super::panes::draw(frame, panes, area, offset);
 }
 
-fn live_scroll_limit(lines: &[Line<'static>], inner: Rect) -> usize {
-    Paragraph::new(lines.to_vec())
-        .wrap(Wrap { trim: false })
-        .line_count(inner.width)
-        .saturating_sub(usize::from(inner.height))
-}
-
 // Ratatui's scroll offset is u16. Skip complete logical lines first when a
 // long transcript exceeds that range, then scroll the remaining wrapped text.
 pub(super) fn live_window(
@@ -265,6 +258,7 @@ pub(super) fn live_content_scroll_limit(state: &ConversationsState, content: Rec
     super::panes::agent(state, true).limit(body)
 }
 
+#[cfg(test)]
 pub(super) fn live_lines(state: &ConversationsState) -> Vec<Line<'static>> {
     let mut lines = Vec::new();
     if let Some(peer) = &state.peer {
@@ -682,6 +676,12 @@ pub(super) fn inbox_lines(state: &ConversationsState) -> Vec<Line<'static>> {
 }
 
 pub(super) fn inbox_detail_lines(detail: &Value) -> Vec<Line<'static>> {
+    inbox_detail_content(detail, true)
+}
+pub(super) fn inbox_context_lines(detail: &Value) -> Vec<Line<'static>> {
+    inbox_detail_content(detail, false)
+}
+fn inbox_detail_content(detail: &Value, show_messages: bool) -> Vec<Line<'static>> {
     let mut lines = vec![];
     if let Some(conversation) = detail.get("conversation") {
         lines.push(line(format!(
@@ -711,21 +711,23 @@ pub(super) fn inbox_detail_lines(detail: &Value) -> Vec<Line<'static>> {
             )));
         }
     }
-    lines.push(line("Messages (untrusted plain text):"));
-    if let Some(messages) = detail.get("messages").and_then(Value::as_array) {
-        if messages.is_empty() {
-            lines.push(line("No messages returned."));
-        }
-        for message in messages {
-            lines.push(line(format!(
-                "#{} {} | {} | delivery {}",
-                value(message, "sequence"),
-                value(message, "role"),
-                value(message, "created_at"),
-                value(message, "delivery")
-            )));
-            for body in value(message, "body").lines() {
-                lines.push(line(body));
+    if show_messages {
+        lines.push(line("Messages (untrusted plain text):"));
+        if let Some(messages) = detail.get("messages").and_then(Value::as_array) {
+            if messages.is_empty() {
+                lines.push(line("No messages returned."));
+            }
+            for message in messages {
+                lines.push(line(format!(
+                    "#{} {} | {} | delivery {}",
+                    value(message, "sequence"),
+                    value(message, "role"),
+                    value(message, "created_at"),
+                    value(message, "delivery")
+                )));
+                for body in value(message, "body").lines() {
+                    lines.push(line(body));
+                }
             }
         }
     }

@@ -671,3 +671,72 @@ fn directional_inbox_hides_retained_detail_without_human_session() {
             .any(|line| line.to_string().contains("private sentinel"))
     );
 }
+
+#[test]
+fn inbox_context_does_not_claim_messages_are_empty() {
+    let detail = json!({"conversation":{"title":"Review"},"members":[],"messages":[{"role":"human","body":"hello"}],"tasks":[{"id":"task","status":"waiting","objective":"Inspect"}]});
+    let context = render::inbox_context_lines(&detail)
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(context.contains("Review") && context.contains("Inspect"));
+    assert!(!context.contains("No messages returned") && !context.contains("Messages ("));
+}
+
+#[test]
+fn directional_messages_preserve_newlines_and_code_indentation() {
+    let mut s = state();
+    s.detail = Some(live_item(
+        9,
+        "outgoing",
+        &[
+            (
+                1,
+                "request",
+                "Config:\n  nested:\n    enabled: true\n\nend\u{1b}",
+            ),
+            (2, "result", "Code:\n    if ready:\n        return True"),
+        ],
+    ));
+    let view = panes::agent(&s, false);
+    let outgoing = view
+        .outgoing
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>();
+    let incoming = view
+        .incoming
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>();
+    assert_eq!(
+        &outgoing[1..],
+        &["  nested:", "    enabled: true", "", "end�"]
+    );
+    assert_eq!(&incoming[1..], &["    if ready:", "        return True"]);
+}
+
+#[tokio::test]
+async fn escape_leaves_companion_focus_before_shell_navigation() {
+    let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+    let mut app = App::new(
+        "p".into(),
+        "/tmp/test".into(),
+        crate::tui::state::ToolVersions {
+            mem_cli: "test".into(),
+            mem_service: "test".into(),
+            watch_manager: "test".into(),
+            memory_watch: "test".into(),
+        },
+        false,
+        codifix_config::Profile::Prod,
+        tx,
+    );
+    let api = ApiClient::new(reqwest::Client::new(), serde_json::from_value(json!({"service":{"bind_addr":"127.0.0.1:1"},"database":{"url":"postgresql://unused/unused"}})).unwrap());
+    app.active_tab = TabKind::Watchers;
+    app.watchers.companion_focus = true;
+    assert!(app.conversations_key(KeyEvent::from(KeyCode::Esc), &api));
+    assert!(!app.watchers.companion_focus);
+    assert!(!app.conversations_key(KeyEvent::from(KeyCode::Esc), &api));
+}

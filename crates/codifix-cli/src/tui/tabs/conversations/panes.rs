@@ -17,6 +17,15 @@ pub(super) struct Panes {
 fn compact(text: &str) -> String {
     plain(text).split_whitespace().collect::<Vec<_>>().join(" ")
 }
+/// Flatten only labels. Message bodies retain line breaks and indentation.
+fn message_rows(header: String, body: &str) -> Vec<Line<'static>> {
+    let text = plain(&body.replace('\t', "    "));
+    let mut rows = text.split('\n');
+    let first = rows.next().unwrap_or_default();
+    std::iter::once(Line::from(format!("{header} · {first}")))
+        .chain(rows.map(|row| Line::from(row.to_owned())))
+        .collect()
+}
 impl Panes {
     fn exchange<'a>(
         &mut self,
@@ -39,10 +48,8 @@ impl Panes {
                 continue;
             }
             if kind == "snapshot" {
-                self.notices.push(Line::from(format!(
-                    "Snapshot · speaker unknown · {}",
-                    compact(body)
-                )));
+                self.notices
+                    .extend(message_rows("Snapshot · speaker unknown".into(), body));
                 continue;
             }
             let request_side = matches!(kind, "request" | "answer");
@@ -57,15 +64,11 @@ impl Panes {
             } else {
                 "retained · time unknown".into()
             };
-            let row = Line::from(format!(
-                "{timestamp} · {} · {}",
-                compact(speaker),
-                compact(body)
-            ));
+            let rows = message_rows(format!("{timestamp} · {}", compact(speaker)), body);
             if incoming {
-                self.incoming.push(row);
+                self.incoming.extend(rows);
             } else {
-                self.outgoing.push(row);
+                self.outgoing.extend(rows);
             }
         }
     }
@@ -155,8 +158,6 @@ pub(super) fn inbox(state: &ConversationsState) -> Panes {
         return panes;
     };
     // Preserve participant disclosures, task cards and status outside directional messages.
-    let mut context = detail.clone();
-    context["messages"] = serde_json::json!([]);
     panes.notices.push(line(
         "Human identity · area-wide My Inbox · o sign out · r refresh",
     ));
@@ -178,7 +179,7 @@ pub(super) fn inbox(state: &ConversationsState) -> Panes {
     if let Some(message) = &state.inbox.message {
         panes.notices.push(line(message));
     }
-    panes.notices.extend(inbox_detail_lines(&context));
+    panes.notices.extend(inbox_context_lines(detail));
     if let Some(messages) = detail.get("messages").and_then(serde_json::Value::as_array) {
         for message in messages {
             let role = value(message, "role");
@@ -190,20 +191,25 @@ pub(super) fn inbox(state: &ConversationsState) -> Panes {
                 } else {
                     "unknown participant"
                 });
-            let row = line(format!(
-                "{} · #{} {} · {} · {}",
-                value(message, "created_at"),
-                value(message, "sequence"),
-                compact(speaker),
-                value(message, "delivery"),
-                compact(&value(message, "body"))
-            ));
+            let rows = message_rows(
+                format!(
+                    "{} · #{} {} · {}",
+                    value(message, "created_at"),
+                    value(message, "sequence"),
+                    compact(speaker),
+                    value(message, "delivery")
+                ),
+                message
+                    .get("body")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or("unknown"),
+            );
             if role == "human" {
-                panes.outgoing.push(row);
+                panes.outgoing.extend(rows);
             } else if role == "specialist" {
-                panes.incoming.push(row);
+                panes.incoming.extend(rows);
             } else {
-                panes.notices.push(row);
+                panes.notices.extend(rows);
             }
         }
     }
