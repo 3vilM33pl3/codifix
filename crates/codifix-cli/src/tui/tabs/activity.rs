@@ -5,10 +5,10 @@ use super::super::theme::{Theme, themed_block};
 use super::{TabAction, TabContext, TabRenderContext};
 use crossterm::event::{Event, KeyCode};
 use ratatui::{
-    layout::{Constraint, Direction, Layout, Rect},
+    layout::{Constraint, Layout, Rect},
     style::{Modifier, Style},
     text::{Line, Span},
-    widgets::{Paragraph, Row, Table, Wrap},
+    widgets::{Borders, Paragraph, Row, Table, Wrap},
 };
 
 pub(in crate::tui) fn draw_activity_tab(
@@ -17,25 +17,29 @@ pub(in crate::tui) fn draw_activity_tab(
     area: Rect,
 ) {
     let app = ctx.app;
-    let vertical = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([Constraint::Length(11), Constraint::Min(8)])
-        .split(area);
-
     let mut briefing_lines = activity_briefing_lines(app);
-    briefing_lines.extend(llm_audit_status_lines(app));
-    frame.render_widget(
-        Paragraph::new(briefing_lines)
-            .style(Style::default().bg(Theme::PANEL_ALT))
-            .wrap(Wrap { trim: false })
-            .block(themed_block("Get Up To Speed")),
-        vertical[0],
+    briefing_lines.extend(
+        llm_audit_status_lines(app)
+            .into_iter()
+            .filter(|line| line.width() > 0),
     );
-
-    let chunks = Layout::default()
-        .direction(Direction::Horizontal)
-        .constraints([Constraint::Percentage(42), Constraint::Percentage(58)])
-        .split(vertical[1]);
+    let briefing = Paragraph::new(briefing_lines).wrap(Wrap { trim: false });
+    let briefing_rows = briefing.line_count(area.width);
+    let event_rows = app
+        .activity
+        .activity_events
+        .len()
+        .clamp(1, (area.height as usize / 3).max(1));
+    let [log_area, detail_area, briefing_area] = Layout::vertical([
+        Constraint::Length(event_rows as u16 + 2),
+        Constraint::Min(3),
+        Constraint::Length((briefing_rows + 1).min((area.height as usize / 3).max(2)) as u16),
+    ])
+    .areas(area);
+    frame.render_widget(
+        briefing.block(themed_block("Get up to speed").borders(Borders::TOP)),
+        briefing_area,
+    );
 
     let header = Row::new(["When", "Kind", "Tok", "Ms", "Summary"]).style(
         Style::default()
@@ -47,11 +51,11 @@ pub(in crate::tui) fn draw_activity_tab(
     let table = Table::new(
         rows,
         [
-            Constraint::Length(16),
+            Constraint::Length(23),
             Constraint::Length(11),
             Constraint::Length(7),
             Constraint::Length(6),
-            Constraint::Percentage(100),
+            Constraint::Fill(1),
         ],
     )
     .column_spacing(1)
@@ -62,14 +66,17 @@ pub(in crate::tui) fn draw_activity_tab(
             .bg(Theme::SELECTION_BG)
             .add_modifier(Modifier::BOLD),
     )
-    .block(themed_block(format!(
-        "Activity ({})",
-        app.activity.activity_events.len()
-    )));
+    .block(
+        themed_block(format!(
+            "Event log · {} events",
+            app.activity.activity_events.len()
+        ))
+        .borders(Borders::TOP),
+    );
     let mut state = app.activity.activity_table_state;
-    frame.render_stateful_widget(table, chunks[0], &mut state);
+    frame.render_stateful_widget(table, log_area, &mut state);
 
-    let detail_lines = if let Some(entry) = app
+    let mut detail_lines = if let Some(entry) = app
         .activity
         .activity_events
         .get(app.activity.activity_selected_index)
@@ -82,15 +89,23 @@ pub(in crate::tui) fn draw_activity_tab(
         ))]
     };
 
+    if briefing_rows + 1 > briefing_area.height as usize {
+        detail_lines.push(Line::from(section_span("Get up to speed")));
+        detail_lines.extend(activity_briefing_lines(app));
+        detail_lines.extend(llm_audit_status_lines(app));
+    }
     let detail = Paragraph::new(detail_lines)
         .scroll((app.activity.activity_detail_scroll, 0))
         .style(Style::default().bg(Theme::PANEL))
         .wrap(Wrap { trim: false })
-        .block(themed_block(format!(
-            "Activity Detail (scroll {})",
-            app.activity.activity_detail_scroll
-        )));
-    frame.render_widget(detail, chunks[1]);
+        .block(
+            themed_block(format!(
+                "Selected event · PgUp/PgDn read · {}",
+                app.activity.activity_detail_scroll
+            ))
+            .borders(Borders::TOP),
+        );
+    frame.render_widget(detail, detail_area);
 }
 
 pub(in crate::tui) fn update(
@@ -134,6 +149,7 @@ fn move_activity_selection(state: &mut ActivityTabState, delta: isize) {
         .clamp(0, state.activity_events.len().saturating_sub(1) as isize) as usize;
     if next != state.activity_selected_index {
         state.activity_selected_index = next;
+        state.activity_detail_scroll = 0;
         state
             .activity_table_state
             .select(Some(state.activity_selected_index));

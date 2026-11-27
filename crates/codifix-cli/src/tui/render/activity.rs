@@ -127,7 +127,7 @@ pub(in crate::tui) fn latest_plan_display(app: &App) -> String {
 pub(in crate::tui) fn activity_row(item: &ActivityEntry) -> Row<'static> {
     Row::new(vec![
         Cell::from(Span::styled(
-            format_timestamp_short(activity_recorded_at(item)),
+            format_timestamp_medium(activity_recorded_at(item)),
             Style::default().fg(Theme::TEXT),
         )),
         Cell::from(activity_entry_kind_span(item)),
