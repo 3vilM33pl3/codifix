@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Only explicit reply parents align inbox messages; a root is not a parent.
 use super::*;
+use std::collections::HashMap;
 
 fn role(message: &serde_json::Value) -> Option<&str> {
     message.get("role").and_then(serde_json::Value::as_str)
@@ -8,17 +9,29 @@ fn role(message: &serde_json::Value) -> Option<&str> {
 fn field<'a>(message: &'a serde_json::Value, key: &str) -> Option<&'a str> {
     message.get(key).and_then(serde_json::Value::as_str)
 }
-fn parent(messages: &[serde_json::Value], child: usize) -> Option<usize> {
+fn message_indices(messages: &[serde_json::Value]) -> HashMap<&str, Option<usize>> {
+    let mut by_id = HashMap::new();
+    for (index, message) in messages.iter().enumerate() {
+        if let Some(id) = field(message, "id") {
+            // An ambiguous id cannot establish a parent.
+            by_id
+                .entry(id)
+                .and_modify(|slot| *slot = None)
+                .or_insert(Some(index));
+        }
+    }
+    by_id
+}
+
+fn parent(
+    messages: &[serde_json::Value],
+    by_id: &HashMap<&str, Option<usize>>,
+    child: usize,
+) -> Option<usize> {
     let message = &messages[child];
     let id = field(message, "reply_to_message_id")?;
-    let mut candidates = messages
-        .iter()
-        .enumerate()
-        .filter(|(_, m)| field(m, "id") == Some(id));
-    let (index, candidate) = candidates.next()?;
-    if candidates.next().is_some() || index == child {
-        return None;
-    }
+    let index = (*by_id.get(id)?)?;
+    let candidate = &messages[index];
     let opposite = matches!(
         (role(candidate), role(message)),
         (Some("human"), Some("specialist")) | (Some("specialist"), Some("human"))
@@ -66,9 +79,14 @@ fn append(turn: &mut Turn, message: &serde_json::Value) {
     }
 }
 pub(super) fn append_inbox_messages(panes: &mut Panes, messages: &[serde_json::Value]) {
+    let by_id = message_indices(messages);
+    let mut has_replies = vec![false; messages.len()];
     let parents = (0..messages.len())
-        .map(|index| parent(messages, index))
+        .map(|child| parent(messages, &by_id, child))
         .collect::<Vec<_>>();
+    for &parent in parents.iter().flatten() {
+        has_replies[parent] = true;
+    }
     for (index, message) in messages.iter().enumerate() {
         if !matches!(role(message), Some("human" | "specialist")) {
             panes.notices.extend(rows(message));
@@ -81,7 +99,7 @@ pub(super) fn append_inbox_messages(panes: &mut Panes, messages: &[serde_json::V
             append(&mut turn, &messages[parent]);
             append(&mut turn, message);
             panes.turns.push(turn);
-        } else if !parents.contains(&Some(index)) {
+        } else if !has_replies[index] {
             let mut turn = Turn::default();
             append(&mut turn, message);
             panes.turns.push(turn);
@@ -153,6 +171,9 @@ mod tests {
     }
     #[test]
     fn invalid_parent_relationships_remain_one_sided() {
+        let parent = |messages: &[serde_json::Value], child| {
+            super::parent(messages, &message_indices(messages), child)
+        };
         let q = message("q", "q", "human", 1, None);
         let mut a = message("a", "q", "specialist", 2, Some("q"));
         a["conversation_id"] = json!("another");
