@@ -52,7 +52,6 @@ pub(in crate::tui) fn draw_memories_tab(
     .header(header)
     .row_highlight_style(
         Style::default()
-            .fg(Theme::SELECTION_FG)
             .bg(Theme::SELECTION_BG)
             .add_modifier(Modifier::BOLD),
     )
@@ -75,16 +74,15 @@ pub(in crate::tui) fn draw_memories_tab(
         app.memories.memories_focus == MemoriesFocus::Detail,
     );
     let detail_inner = detail_block.inner(chunks[1]);
-    let max_scroll = if detail_inner.width == 0 || detail_inner.height == 0 {
-        0
-    } else {
-        wrapped_line_count(&detail_text, detail_inner.width)
-            .saturating_sub(detail_inner.height as usize) as u16
-    };
     let detail = Paragraph::new(detail_text)
         .style(Style::default().bg(Theme::PANEL))
+        .wrap(Wrap { trim: false });
+    let max_scroll = detail
+        .line_count(detail_inner.width)
+        .saturating_sub(detail_inner.height as usize)
+        .min(u16::MAX as usize) as u16;
+    let detail = detail
         .scroll((app.memories.memory_detail_scroll.min(max_scroll), 0))
-        .wrap(Wrap { trim: false })
         .block(detail_block);
     frame.render_widget(detail, chunks[1]);
 }
@@ -96,18 +94,6 @@ pub(in crate::tui) fn update(
 ) -> TabAction {
     match event {
         Event::Key(key) => match key.code {
-            KeyCode::PageDown => {
-                state.memory_detail_scroll = state.memory_detail_scroll.saturating_add(8);
-                TabAction::Redraw
-            }
-            KeyCode::PageUp => {
-                state.memory_detail_scroll = state.memory_detail_scroll.saturating_sub(8);
-                TabAction::Redraw
-            }
-            KeyCode::Home => {
-                state.memory_detail_scroll = 0;
-                TabAction::Redraw
-            }
             KeyCode::Enter => {
                 state.memories_focus = match state.memories_focus {
                     MemoriesFocus::List => MemoriesFocus::Detail,

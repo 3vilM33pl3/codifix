@@ -1688,7 +1688,12 @@ impl App {
                     self.chrome.needs_redraw = true;
                     return Ok(false);
                 }
-                _ => {}
+                KeyCode::Tab
+                | KeyCode::BackTab
+                | KeyCode::Left
+                | KeyCode::Right
+                | KeyCode::Char('l' | 'r' | 'h' | '?' | '/') => {}
+                _ => return Ok(false),
             }
         }
 
@@ -3685,6 +3690,9 @@ impl App {
     }
 
     fn scroll_memory_detail_in_area(&mut self, delta: i16, frame_area: Rect) {
+        if split_memories_area(frame_area, false)[1].is_empty() {
+            self.memories.memories_focus = MemoriesFocus::Detail;
+        }
         let max_scroll = memory_detail_max_scroll(self, frame_area);
         self.memories.memory_detail_scroll = if delta.is_negative() {
             self.memories

@@ -562,19 +562,18 @@ pub(in crate::tui) fn memory_row(item: &ProjectMemoryListItem) -> Row<'static> {
             Style::default().fg(Theme::ACCENT_STRONG),
         ));
     }
-    summary_spans.push(Span::styled(
-        item.summary.clone(),
-        Style::default().fg(Theme::TEXT),
-    ));
     if item.version_no > 1 {
-        summary_spans.push(Span::raw("  "));
         summary_spans.push(Span::styled(
-            format!("v{}", item.version_no),
+            format!("v{} ", item.version_no),
             Style::default()
                 .fg(Theme::ACCENT_STRONG)
                 .add_modifier(Modifier::BOLD),
         ));
     }
+    summary_spans.push(Span::styled(
+        item.summary.clone(),
+        Style::default().fg(Theme::TEXT),
+    ));
     Row::new(vec![
         Cell::from(Line::from(summary_spans)),
         Cell::from(memory_type_span(&item.memory_type)),
@@ -611,8 +610,11 @@ pub(in crate::tui) fn memory_detail_max_scroll(app: &App, frame_area: Rect) -> u
     if inner.width == 0 || inner.height == 0 {
         return 0;
     }
-    wrapped_line_count(&build_memory_detail_lines(app), inner.width)
-        .saturating_sub(inner.height as usize) as u16
+    ratatui::widgets::Paragraph::new(build_memory_detail_lines(app))
+        .wrap(ratatui::widgets::Wrap { trim: false })
+        .line_count(inner.width)
+        .saturating_sub(inner.height as usize)
+        .min(u16::MAX as usize) as u16
 }
 
 pub(in crate::tui) fn memory_type_span(memory_type: &MemoryType) -> Span<'static> {

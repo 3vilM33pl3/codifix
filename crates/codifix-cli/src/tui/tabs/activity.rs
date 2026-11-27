@@ -62,7 +62,6 @@ pub(in crate::tui) fn draw_activity_tab(
     .header(header)
     .row_highlight_style(
         Style::default()
-            .fg(Theme::SELECTION_FG)
             .bg(Theme::SELECTION_BG)
             .add_modifier(Modifier::BOLD),
     )
