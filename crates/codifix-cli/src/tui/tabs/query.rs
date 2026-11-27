@@ -355,7 +355,14 @@ pub(in crate::tui) fn draw_query_tab(
         }
 
         if let Some(detail) = &app.query.query_selected_detail {
-            lines.push(Line::from(vec![section_span("Canonical Text")]));
+            lines.push(Line::from(vec![section_span(
+                "Canonical Text & Relationships",
+            )]));
+            lines.push(Line::from(format!(
+                "Updated {} · Created {}",
+                format_timestamp_full(detail.updated_at),
+                format_timestamp_full(detail.created_at)
+            )));
             lines.push(Line::from(Span::styled(
                 detail.canonical_text.clone(),
                 Style::default().fg(Theme::TEXT),
@@ -507,6 +514,7 @@ fn draw_query_text(
     scroll: &std::cell::Cell<usize>,
     limit: &std::cell::Cell<usize>,
 ) {
+    let lines = query_expand_lines(lines);
     let block = section_bar(title, focused);
     let inner = block.inner(area);
     let paragraph = Paragraph::new(lines.clone()).wrap(Wrap { trim: false });

@@ -356,3 +356,27 @@ mod window_tests {
         assert_eq!(window[offset as usize].to_string(), "line 69999");
     }
 }
+
+/// Paragraph receives logical lines; newlines inside styled spans must become
+/// separate lines so both display and wrapped scroll limits preserve the text.
+pub(in crate::tui) fn query_expand_lines(lines: Vec<Line<'static>>) -> Vec<Line<'static>> {
+    let mut output = Vec::new();
+    for line in lines {
+        let mut spans = Vec::new();
+        let finish = |spans: &mut Vec<Span<'static>>, output: &mut Vec<Line<'static>>| {
+            let mut row = Line::from(std::mem::take(spans)).style(line.style);
+            row.alignment = line.alignment;
+            output.push(row);
+        };
+        for span in line.spans {
+            for (index, part) in span.content.split('\n').enumerate() {
+                if index > 0 {
+                    finish(&mut spans, &mut output);
+                }
+                spans.push(Span::styled(part.replace('\t', "    "), span.style));
+            }
+        }
+        finish(&mut spans, &mut output);
+    }
+    output
+}
