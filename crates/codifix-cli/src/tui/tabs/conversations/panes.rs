@@ -18,9 +18,14 @@ fn compact(text: &str) -> String {
     plain(text).split_whitespace().collect::<Vec<_>>().join(" ")
 }
 impl Panes {
-    fn exchange(&mut self, state: &ConversationsState, detail: &ExchangeDetail) {
+    fn exchange<'a>(
+        &mut self,
+        state: &ConversationsState,
+        detail: &ExchangeDetail,
+        events: impl IntoIterator<Item = &'a codifix_record::agency_observation::ExchangeEvent>,
+    ) {
         let (initiator, responder) = participants(state, &detail.exchange);
-        for event in &detail.events {
+        for event in events {
             let (kind, body) = transcript_event(detail, event);
             if !visible_event(kind, body) {
                 continue;
@@ -62,11 +67,6 @@ impl Panes {
             } else {
                 self.outgoing.push(row);
             }
-        }
-        if detail.events_truncated {
-            self.notices.push(Line::from(
-                "Service detail limit reached; some events are unavailable.",
-            ));
         }
     }
     pub fn limit(&self, area: Rect) -> usize {
@@ -119,10 +119,7 @@ pub(super) fn agent(state: &ConversationsState, live: bool) -> Panes {
             (event.recorded_at, event.sequence, detail.exchange.task_id)
         });
         for (detail, event) in events {
-            let mut single = detail.clone();
-            single.events = vec![event.clone()];
-            single.events_truncated = false;
-            panes.exchange(state, &single);
+            panes.exchange(state, detail, std::iter::once(event));
         }
         if state.live.visible().any(|detail| detail.events_truncated) {
             panes.notices.push(line(
@@ -138,7 +135,12 @@ pub(super) fn agent(state: &ConversationsState, live: bool) -> Panes {
         panes
             .notices
             .push(line("m details · Esc tasks · j/k PgUp/PgDn scroll"));
-        panes.exchange(state, detail);
+        panes.exchange(state, detail, &detail.events);
+        if detail.events_truncated {
+            panes.notices.push(line(
+                "Service detail limit reached; some events are unavailable.",
+            ));
+        }
     }
     panes
 }
