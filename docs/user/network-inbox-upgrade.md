@@ -27,6 +27,8 @@ private operational documentation outside the public repository.
    project reads. Restart only the intended backend after migration succeeds.
    Feature activation and authority grants require their own explicit setup.
 
+Migration `0106` adds reply links for the two-column Conversations view. Upgrade both the home service and its companion. The service records which specialist question a human answered, and the companion records which human message prompted a specialist reply. Existing messages keep their original history.
+
 Network/Inbox requires its home service and companion to share PostgreSQL and
 the configured home instance identity. See [operator setup](network-inbox.md#operator-setup)
 and [agency operations](autonomous-specialists.md). Membership or linked AT
