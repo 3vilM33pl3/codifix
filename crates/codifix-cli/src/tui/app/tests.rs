@@ -3077,10 +3077,11 @@ fn stacked_query_pages_reach_long_answers_and_canonical_evidence() {
         let render = |terminal: &mut Terminal<TestBackend>, app: &App| {
             terminal
                 .draw(|f| {
+                    let area = f.area();
                     crate::tui::tabs::query::draw_query_tab(
                         f,
                         &crate::tui::tabs::TabRenderContext::new(app),
-                        f.area(),
+                        area,
                     )
                 })
                 .unwrap();

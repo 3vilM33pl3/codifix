@@ -637,8 +637,9 @@ fn directional_panes_reach_long_tails_at_approved_viewport_sizes() {
         let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
         terminal
             .draw(|f| {
-                let end = view.limit(f.area());
-                panes::draw(f, view, f.area(), end);
+                let area = f.area();
+                let end = view.limit(area);
+                panes::draw(f, view, area, end);
             })
             .unwrap();
         if width > 1 {
