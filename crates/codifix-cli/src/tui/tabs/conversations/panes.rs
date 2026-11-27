@@ -10,6 +10,9 @@ use ratatui::{
     widgets::{Paragraph, Wrap},
 };
 
+#[path = "panes/inbox.rs"]
+mod inbox_rows;
+
 #[derive(Default)]
 pub(super) struct Panes {
     pub(super) turns: Vec<Turn>,
@@ -244,40 +247,7 @@ pub(super) fn inbox(state: &ConversationsState) -> Panes {
     }
     panes.notices.extend(inbox_context_lines(detail));
     if let Some(messages) = detail.get("messages").and_then(serde_json::Value::as_array) {
-        for message in messages {
-            let role = value(message, "role");
-            let speaker = message
-                .get("member_id")
-                .and_then(serde_json::Value::as_str)
-                .unwrap_or(if role == "human" {
-                    "human"
-                } else {
-                    "unknown participant"
-                });
-            let mut turn = Turn::default();
-            let (column, accent) = match role.as_str() {
-                "human" => (&mut turn.outgoing, OUTGOING),
-                "specialist" => (&mut turn.incoming, INCOMING),
-                _ => (&mut panes.notices, Theme::MUTED),
-            };
-            column.extend(message_rows(
-                speaker,
-                format!(
-                    "{} · #{} · {}",
-                    value(message, "created_at"),
-                    value(message, "sequence"),
-                    value(message, "delivery")
-                ),
-                message
-                    .get("body")
-                    .and_then(serde_json::Value::as_str)
-                    .unwrap_or("unknown"),
-                accent,
-            ));
-            if !turn.outgoing.is_empty() || !turn.incoming.is_empty() {
-                panes.turns.push(turn);
-            }
-        }
+        inbox_rows::append_inbox_messages(&mut panes, messages);
     }
     panes
 }
