@@ -87,7 +87,7 @@ pub(in crate::tui) fn watcher_detail_lines(app: &App) -> Vec<Line<'static>> {
                 watcher_health_span(&watcher.health).style,
             ),
             Span::styled(
-                format_timestamp_short(watcher.last_heartbeat_at),
+                format_timestamp_medium(watcher.last_heartbeat_at),
                 Style::default().fg(Theme::MUTED),
             ),
         ]));

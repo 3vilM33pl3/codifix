@@ -274,7 +274,7 @@ pub(in crate::tui) fn plain(value: &str) -> String {
 fn content(state: &OfflineState) -> Vec<Line<'static>> {
     let mut lines = vec![
         Line::styled(
-            "Read-only local excerpts · cached observations may be stale",
+            "Read-only local excerpts · cached sync is NOT current remote authority",
             Style::default().fg(Theme::WARNING),
         ),
         Line::styled(
@@ -319,7 +319,7 @@ fn content(state: &OfflineState) -> Vec<Line<'static>> {
                             "{}  {}",
                             project
                                 .observed_at
-                                .map(|at| at.format("%m-%d %H:%M").to_string())
+                                .map(|at| at.format("%Y-%m-%d %H:%M UTC").to_string())
                                 .unwrap_or_else(|| "unknown".into()),
                             project.cursor
                         ),

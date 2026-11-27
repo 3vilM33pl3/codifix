@@ -237,7 +237,7 @@ pub(in crate::tui) fn draw(frame: &mut ratatui::Frame<'_>, app: &App, area: Rect
                 Span::styled(
                     format!(
                         " · observed {} · {} history entries",
-                        snapshot.observed_at.format("%m-%d %H:%M"),
+                        snapshot.observed_at.format("%Y-%m-%d %H:%M UTC"),
                         snapshot.journal.len()
                     ),
                     Style::default().fg(Theme::MUTED),

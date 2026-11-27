@@ -7,8 +7,10 @@ use codifix_agenttop::{
     AgentSession, AgentSnapshot, ChildProcess as AgentChildProcess,
     SessionStatus as AgentSessionStatus,
 };
+#[cfg(test)]
+use ratatui::style::Color;
 use ratatui::{
-    style::{Color, Modifier, Style},
+    style::{Modifier, Style},
     text::{Line, Span},
     widgets::{Cell, Row},
 };
@@ -159,7 +161,7 @@ pub(in crate::tui) fn agent_detail_lines(
     lines.push(Line::from(vec![
         label_span("Started: "),
         Span::styled(
-            DateTime::from_timestamp(i64::try_from(session.started_at).unwrap_or(0), 0)
+            DateTime::from_timestamp_millis(i64::try_from(session.started_at).unwrap_or(0))
                 .map(format_timestamp_full)
                 .unwrap_or_else(|| "unknown".into()),
             Style::default().fg(Theme::TEXT),
@@ -245,6 +247,7 @@ pub(in crate::tui) fn normalized_percent(percent: f64) -> f64 {
     }
 }
 
+#[cfg(test)]
 pub(in crate::tui) fn filled_bar_cells(percent: f64, width: usize) -> usize {
     let width = width.max(1);
     let normalized = normalized_percent(percent);
@@ -257,6 +260,7 @@ pub(in crate::tui) fn remaining_bar_cells(percent_used: f64, width: usize) -> us
     ((remaining / 100.0) * width as f64).round() as usize
 }
 
+#[cfg(test)]
 pub(in crate::tui) fn interpolate_theme_color(start: Color, end: Color, factor: f64) -> Color {
     let factor = factor.clamp(0.0, 1.0);
     match (start, end) {
@@ -269,49 +273,13 @@ pub(in crate::tui) fn interpolate_theme_color(start: Color, end: Color, factor: 
     }
 }
 
+#[cfg(test)]
 pub(in crate::tui) fn context_gradient_color(percent: f64) -> Color {
     interpolate_theme_color(
         Theme::SUCCESS,
         Theme::DANGER,
         normalized_percent(percent) / 100.0,
     )
-}
-
-pub(in crate::tui) fn usage_bar_line(
-    label: &str,
-    percent: f64,
-    width: usize,
-    suffix: Option<String>,
-) -> Line<'static> {
-    let width = width.max(1);
-    let filled = filled_bar_cells(percent, width).min(width);
-    let empty = width.saturating_sub(filled);
-    let percent_color = context_gradient_color(percent);
-    let mut spans = vec![label_span(format!("{label}: "))];
-    for idx in 0..filled {
-        let cell_percent = ((idx + 1) as f64 / width as f64) * 100.0;
-        spans.push(Span::styled(
-            "█",
-            Style::default()
-                .fg(context_gradient_color(cell_percent))
-                .add_modifier(Modifier::BOLD),
-        ));
-    }
-    spans.extend([
-        Span::styled("░".repeat(empty), Style::default().fg(Theme::BORDER)),
-        Span::raw(" "),
-        Span::styled(
-            format_context_percent(percent),
-            Style::default()
-                .fg(percent_color)
-                .add_modifier(Modifier::BOLD),
-        ),
-    ]);
-    if let Some(suffix) = suffix {
-        spans.push(Span::raw("   "));
-        spans.push(Span::styled(suffix, Style::default().fg(Theme::MUTED)));
-    }
-    Line::from(spans)
 }
 
 pub(in crate::tui) fn quota_bar_line(
@@ -387,26 +355,5 @@ pub(in crate::tui) fn format_agent_child(child: &AgentChildProcess) -> String {
             child.command,
             format_token_count(child.mem_kb / 1024)
         ),
-    }
-}
-
-pub(in crate::tui) fn format_elapsed_from_started(started_at: u64) -> String {
-    if started_at == 0 {
-        return "n/a".to_string();
-    }
-    let Some(started_at) = DateTime::<Utc>::from_timestamp_millis(started_at as i64) else {
-        return "n/a".to_string();
-    };
-    let elapsed = Utc::now().signed_duration_since(started_at);
-    if elapsed.num_seconds() < 60 {
-        format!("{}s", elapsed.num_seconds().max(0))
-    } else if elapsed.num_minutes() < 60 {
-        format!("{}m", elapsed.num_minutes().max(0))
-    } else {
-        format!(
-            "{}h {}m",
-            elapsed.num_hours().max(0),
-            elapsed.num_minutes().max(0) % 60
-        )
     }
 }

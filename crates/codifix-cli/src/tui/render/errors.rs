@@ -187,7 +187,7 @@ pub(in crate::tui) fn error_row(item: &ErrorItem) -> Row<'static> {
     Row::new(vec![
         Cell::from(Span::styled(
             item.when
-                .map(format_timestamp_short)
+                .map(format_timestamp_medium)
                 .unwrap_or_else(|| "-".to_string()),
             Style::default().fg(Theme::TEXT),
         )),

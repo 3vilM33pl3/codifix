@@ -40,10 +40,10 @@ pub(in crate::tui) fn draw_errors_tab(
     let table = Table::new(
         rows,
         [
-            Constraint::Length(16),
+            Constraint::Length(24),
             Constraint::Length(7),
-            Constraint::Length(9),
-            Constraint::Length(10),
+            Constraint::Length(8),
+            Constraint::Length(8),
             Constraint::Percentage(100),
         ],
     )
