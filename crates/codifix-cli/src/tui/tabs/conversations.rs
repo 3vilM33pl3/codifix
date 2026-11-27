@@ -14,6 +14,7 @@ use uuid::Uuid;
 
 mod inbox;
 mod live;
+mod panes;
 mod render;
 #[cfg(test)]
 mod tests;

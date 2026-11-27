@@ -15,7 +15,7 @@ use serde_json::Value;
 pub(super) fn plain(text: &str) -> String {
     text.chars().map(|c| if c == '\n' || (!c.is_control() && !matches!(c, '\u{061c}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}')) { c } else { '�' }).collect()
 }
-fn value(value: &Value, key: &str) -> String {
+pub(super) fn value(value: &Value, key: &str) -> String {
     value
         .get(key)
         .map(|v| {
@@ -26,10 +26,10 @@ fn value(value: &Value, key: &str) -> String {
         .map(|s| plain(&s))
         .unwrap_or_else(|| "unknown".into())
 }
-fn line(text: impl AsRef<str>) -> Line<'static> {
+pub(super) fn line(text: impl AsRef<str>) -> Line<'static> {
     Line::from(plain(text.as_ref()))
 }
-fn companion_lines(state: &ConversationsState) -> Vec<Line<'static>> {
+pub(super) fn companion_lines(state: &ConversationsState) -> Vec<Line<'static>> {
     let mut lines = vec![];
     if state.companion_busy {
         lines.push(line("Loading companion status…"));
@@ -161,6 +161,22 @@ pub(in crate::tui) fn draw(frame: &mut ratatui::Frame<'_>, app: &App, area: Rect
         draw_live(frame, state, chunks[1]);
         return;
     }
+    if state.my_inbox
+        && app.service.inbox_enabled == Some(true)
+        && state.inbox.detail.is_some()
+        && state.inbox.signed_in()
+    {
+        let panes = super::panes::inbox(state);
+        let offset = usize::from(state.inbox.scroll).min(panes.limit(chunks[1]));
+        super::panes::draw(frame, panes, chunks[1], offset);
+        return;
+    }
+    if !state.my_inbox && state.detail.is_some() && !state.exchange_metadata {
+        let panes = super::panes::agent(state, false);
+        let offset = usize::from(state.scroll).min(panes.limit(chunks[1]));
+        super::panes::draw(frame, panes, chunks[1], offset);
+        return;
+    }
     let (lines, scroll, title) = if state.my_inbox {
         (
             if app.service.inbox_enabled == Some(true) {
@@ -198,24 +214,14 @@ pub(in crate::tui) fn draw(frame: &mut ratatui::Frame<'_>, app: &App, area: Rect
     );
 }
 fn draw_live(frame: &mut ratatui::Frame<'_>, state: &ConversationsState, area: Rect) {
-    let block = themed_block("Agent conversation");
-    let inner = block.inner(area);
-    let lines = live_lines(state);
-    let limit = live_scroll_limit(&lines, inner);
+    let panes = super::panes::agent(state, true);
+    let limit = panes.limit(area);
     let offset = if state.live.paused() {
         state.live.scroll.min(limit)
     } else {
         limit
     };
-    let (lines, offset) = live_window(lines, inner.width, offset);
-    frame.render_widget(
-        Paragraph::new(lines)
-            .scroll((offset, 0))
-            .wrap(Wrap { trim: false })
-            .style(Style::default().fg(Theme::TEXT))
-            .block(block),
-        area,
-    );
+    super::panes::draw(frame, panes, area, offset);
 }
 
 fn live_scroll_limit(lines: &[Line<'static>], inner: Rect) -> usize {
@@ -252,10 +258,7 @@ pub(super) fn live_content_scroll_limit(state: &ConversationsState, content: Rec
         Constraint::Min(0),
     ])
     .split(content)[1];
-    live_scroll_limit(
-        &live_lines(state),
-        themed_block("Agent conversation").inner(body),
-    )
+    super::panes::agent(state, true).limit(body)
 }
 
 pub(super) fn live_lines(state: &ConversationsState) -> Vec<Line<'static>> {
@@ -409,7 +412,7 @@ pub(super) fn exchange_lines(state: &ConversationsState) -> Vec<Line<'static>> {
     }
     lines
 }
-fn participants<'a>(
+pub(super) fn participants<'a>(
     state: &'a ConversationsState,
     exchange: &'a ExchangeSummary,
 ) -> (&'a str, &'a str) {
@@ -458,7 +461,10 @@ fn exchange_transcript(
     }
 }
 
-fn transcript_event<'a>(detail: &ExchangeDetail, event: &'a ExchangeEvent) -> (&'a str, &'a str) {
+pub(super) fn transcript_event<'a>(
+    detail: &ExchangeDetail,
+    event: &'a ExchangeEvent,
+) -> (&'a str, &'a str) {
     if event.kind == "snapshot" && !detail.exchange.journal_available {
         // Legacy timestamps apply to the snapshot, not to individual turns.
         event
@@ -470,7 +476,7 @@ fn transcript_event<'a>(detail: &ExchangeDetail, event: &'a ExchangeEvent) -> (&
     }
 }
 
-fn visible_event(kind: &str, body: &str) -> bool {
+pub(super) fn visible_event(kind: &str, body: &str) -> bool {
     !body.trim().is_empty()
         && matches!(
             kind,
@@ -499,7 +505,7 @@ fn append_transcript_event(
     }
 }
 
-fn recorded_notice(kind: &str, body: &str) -> Option<&'static str> {
+pub(super) fn recorded_notice(kind: &str, body: &str) -> Option<&'static str> {
     match (kind, body) {
         ("result", "Verified delegated_result_reported") => Some("Peer reported completion."),
         ("result", "Verified status_observed") => Some("Companion recorded the status check."),
@@ -757,6 +763,16 @@ pub(super) fn content_scroll_limit(state: &ConversationsState, content: Rect) ->
         Constraint::Min(0),
     ])
     .split(content);
+    if state.my_inbox && state.inbox.signed_in() && state.inbox.detail.is_some() {
+        return super::panes::inbox(state)
+            .limit(chunks[1])
+            .min(u16::MAX as usize) as u16;
+    }
+    if !state.my_inbox && state.detail.is_some() && !state.exchange_metadata {
+        return super::panes::agent(state, false)
+            .limit(chunks[1])
+            .min(u16::MAX as usize) as u16;
+    }
     let inner = themed_block("detail").inner(chunks[1]);
     let lines = if state.my_inbox {
         inbox_lines(state)
