@@ -6,10 +6,10 @@ use super::{TabAction, TabContext, TabRenderContext};
 use crate::commands::memory_ops::SourceKindString;
 use crossterm::event::{Event, KeyCode};
 use ratatui::{
-    layout::{Constraint, Direction, Layout, Rect},
+    layout::Rect,
     style::Style,
     text::{Line, Span},
-    widgets::Paragraph,
+    widgets::{Paragraph, Wrap},
 };
 
 pub(in crate::tui) fn draw_project_tab(
@@ -18,16 +18,7 @@ pub(in crate::tui) fn draw_project_tab(
     area: Rect,
 ) {
     let app = ctx.app;
-    let chunks = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([
-            Constraint::Length(12),
-            Constraint::Length(8),
-            Constraint::Min(7),
-        ])
-        .split(area);
-
-    let summary = Paragraph::new(vec![
+    let mut lines = vec![
         metric_line(
             "Project",
             Span::styled(&app.meta.overview.project, Style::default().fg(Theme::TEXT)),
@@ -182,26 +173,10 @@ pub(in crate::tui) fn draw_project_tab(
                 Style::default().fg(Theme::TEXT),
             ),
         ),
-    ])
-    .scroll((app.project_tab.project_scroll, 0))
-    .style(Style::default().bg(Theme::PANEL))
-    .block(themed_block(format!(
-        "Overview (scroll {})",
-        app.project_tab.project_scroll
-    )));
-    frame.render_widget(summary, chunks[0]);
-
-    let mid = Layout::default()
-        .direction(Direction::Horizontal)
-        .constraints([
-            Constraint::Percentage(33),
-            Constraint::Percentage(33),
-            Constraint::Percentage(34),
-        ])
-        .split(chunks[1]);
-
-    frame.render_widget(
-        Paragraph::new(lines_for_named_counts(
+    ];
+    for (title, counts, empty) in [
+        (
+            "Memory types",
             app.meta
                 .overview
                 .memory_type_breakdown
@@ -209,13 +184,9 @@ pub(in crate::tui) fn draw_project_tab(
                 .map(|item| (item.memory_type.to_string(), item.count))
                 .collect(),
             "No memory entries yet.",
-        ))
-        .style(Style::default().bg(Theme::PANEL_ALT))
-        .block(themed_block("Memory Types")),
-        mid[0],
-    );
-    frame.render_widget(
-        Paragraph::new(lines_for_named_counts(
+        ),
+        (
+            "Source kinds",
             app.meta
                 .overview
                 .source_kind_breakdown
@@ -228,13 +199,9 @@ pub(in crate::tui) fn draw_project_tab(
                 })
                 .collect(),
             "No sources yet.",
-        ))
-        .style(Style::default().bg(Theme::PANEL_ALT))
-        .block(themed_block("Source Kinds")),
-        mid[1],
-    );
-    frame.render_widget(
-        Paragraph::new(lines_for_named_counts(
+        ),
+        (
+            "Top tags",
             app.meta
                 .overview
                 .top_tags
@@ -242,24 +209,9 @@ pub(in crate::tui) fn draw_project_tab(
                 .map(|item| (item.name.clone(), item.count))
                 .collect(),
             "No tags yet.",
-        ))
-        .style(Style::default().bg(Theme::PANEL_ALT))
-        .block(themed_block("Top Tags")),
-        mid[2],
-    );
-
-    let bottom = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([Constraint::Min(8), Constraint::Length(7)])
-        .split(chunks[2]);
-
-    let bottom_top = Layout::default()
-        .direction(Direction::Horizontal)
-        .constraints([Constraint::Percentage(48), Constraint::Percentage(52)])
-        .split(bottom[0]);
-
-    frame.render_widget(
-        Paragraph::new(lines_for_named_counts(
+        ),
+        (
+            "Top files",
             app.meta
                 .overview
                 .top_files
@@ -267,48 +219,27 @@ pub(in crate::tui) fn draw_project_tab(
                 .map(|item| (item.name.clone(), item.count))
                 .collect(),
             "No file provenance yet.",
-        ))
-        .style(Style::default().bg(Theme::PANEL_ALT))
-        .block(themed_block("Top Files")),
-        bottom_top[0],
-    );
+        ),
+    ] {
+        lines.push(Line::from(section_span(title)));
+        lines.extend(lines_for_named_counts(counts, empty));
+    }
+    lines.push(Line::from(section_span("Recent activity")));
+    lines.extend(recent_activity_lines(app));
+    lines.push(Line::from(section_span("Operations")));
+    lines.push(Line::from(
+        "c curate · i reindex chunks · e materialize vectors · a archive low-value",
+    ));
+    lines.push(Line::from(
+        "L Linear tracking · r refresh · Review: y approve / n reject / p policy",
+    ));
     frame.render_widget(
-        Paragraph::new(recent_activity_lines(app))
-            .style(Style::default().bg(Theme::PANEL_ALT))
-            .block(themed_block("Recent Activity")),
-        bottom_top[1],
-    );
-    frame.render_widget(
-        Paragraph::new(vec![
-            Line::from(Span::styled(
-                "Actions",
-                Style::default().fg(Theme::ACCENT_STRONG),
-            )),
-            Line::from(Span::styled(
-                "c curate project",
-                Style::default().fg(Theme::TEXT),
-            )),
-            Line::from(Span::styled(
-                "i reindex search chunks",
-                Style::default().fg(Theme::TEXT),
-            )),
-            Line::from(Span::styled(
-                "e materialize active-space vectors",
-                Style::default().fg(Theme::TEXT),
-            )),
-            Line::from(Span::styled(
-                "a archive low-value memories",
-                Style::default().fg(Theme::TEXT),
-            )),
-            Line::from(Span::styled(
-                "Review tab: y approve / n reject / p cycle policy",
-                Style::default().fg(Theme::MUTED),
-            )),
-            Line::from(Span::styled("r refresh", Style::default().fg(Theme::TEXT))),
-        ])
-        .style(Style::default().bg(Theme::PANEL_ALT))
-        .block(themed_block("Operations")),
-        bottom[1],
+        Paragraph::new(lines)
+            .scroll((app.project_tab.project_scroll, 0))
+            .wrap(Wrap { trim: false })
+            .style(Style::default().fg(Theme::TEXT).bg(Theme::PANEL))
+            .block(themed_block("Project · j/k scroll · PgUp/PgDn page")),
+        area,
     );
 }
 

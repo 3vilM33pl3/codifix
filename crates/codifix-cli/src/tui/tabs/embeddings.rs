@@ -19,7 +19,11 @@ pub(in crate::tui) fn draw_embeddings_tab(
     let app = ctx.app;
     let chunks = Layout::default()
         .direction(Direction::Vertical)
-        .constraints([Constraint::Length(6), Constraint::Min(8)])
+        .constraints([
+            Constraint::Length(6),
+            Constraint::Min(5),
+            Constraint::Length(5),
+        ])
         .split(area);
 
     let snapshot = app.embeddings.embedding_backends_snapshot.as_ref();
@@ -138,7 +142,7 @@ pub(in crate::tui) fn draw_embeddings_tab(
     }
 
     let header = Row::new([
-        " ", "NAME", "PROVIDER", "MODEL", "CREATE", "BASE URL", "CHUNKS", "MEMORIES",
+        " ", "NAME", "PROVIDER", "MODEL", "CREATE", "CHUNKS", "MEMORIES",
     ])
     .style(
         Style::default()
@@ -158,13 +162,6 @@ pub(in crate::tui) fn draw_embeddings_tab(
             Span::styled("!", Style::default().fg(Theme::DANGER))
         } else {
             Span::raw(" ")
-        };
-        let base_url = if backend.base_url.trim().is_empty()
-            || embedding_base_url_is_default(&backend.provider, &backend.base_url)
-        {
-            String::new()
-        } else {
-            backend.base_url.clone()
         };
         let chunks_cell = backend
             .project_chunk_count
@@ -200,7 +197,6 @@ pub(in crate::tui) fn draw_embeddings_tab(
                     Style::default().fg(Theme::MUTED)
                 },
             )),
-            Line::from(Span::styled(base_url, Style::default().fg(Theme::MUTED))),
             Line::from(Span::styled(chunks_cell, Style::default().fg(Theme::TEXT))),
             Line::from(Span::styled(
                 memories_cell,
@@ -212,13 +208,12 @@ pub(in crate::tui) fn draw_embeddings_tab(
         rows,
         [
             Constraint::Length(1),
-            Constraint::Length(24),
-            Constraint::Length(20),
-            Constraint::Length(28),
+            Constraint::Percentage(22),
+            Constraint::Percentage(16),
+            Constraint::Min(10),
+            Constraint::Length(6),
+            Constraint::Length(7),
             Constraint::Length(8),
-            Constraint::Min(18),
-            Constraint::Length(8),
-            Constraint::Length(10),
         ],
     )
     .header(header)
@@ -235,6 +230,50 @@ pub(in crate::tui) fn draw_embeddings_tab(
     )));
     let mut state = app.embeddings.embeddings_table_state;
     frame.render_stateful_widget(table, chunks[1], &mut state);
+    if let Some(backend) = backends.get(app.embeddings.embeddings_selected_index) {
+        let lines = vec![
+            Line::from(vec![
+                label_span("Backend: "),
+                Span::styled(
+                    format!(
+                        "{} · {} · {}",
+                        backend.name, backend.provider, backend.model
+                    ),
+                    Style::default().fg(Theme::TEXT),
+                ),
+            ]),
+            Line::from(vec![
+                label_span("State: "),
+                Span::styled(
+                    if backend.ready { "ready" } else { "not ready" },
+                    Style::default().fg(if backend.ready {
+                        Theme::SUCCESS
+                    } else {
+                        Theme::WARNING
+                    }),
+                ),
+                Span::raw(format!(
+                    " · active {} · create {}",
+                    backend.active, backend.create_enabled
+                )),
+            ]),
+            Line::from(vec![
+                label_span("Base URL: "),
+                Span::styled(
+                    if backend.base_url.trim().is_empty() {
+                        "provider default".into()
+                    } else {
+                        backend.base_url.clone()
+                    },
+                    Style::default().fg(Theme::MUTED),
+                ),
+            ]),
+        ];
+        frame.render_widget(
+            Paragraph::new(lines).block(themed_block("Selected backend")),
+            chunks[2],
+        );
+    }
 }
 
 pub(in crate::tui) fn update(

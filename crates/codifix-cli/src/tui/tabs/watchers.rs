@@ -24,25 +24,16 @@ pub(in crate::tui) fn draw_watchers_tab(
     let chunks = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
-            Constraint::Length(5),
+            Constraint::Length(3),
             Constraint::Min(3),
-            Constraint::Length(6),
+            Constraint::Length(5),
         ])
         .split(area);
 
-    let summary = Paragraph::new(vec![
-        metric_line(
-            "Watchers",
-            Span::styled(watcher_summary_text(app), Style::default().fg(Theme::TEXT)),
-        ),
-        metric_line(
-            "Guidance",
-            Span::styled(
-                "Use `codifix watcher manager enable`, or `codifix watcher enable --project <slug>` / `codifix watcher run --project <slug>` for manual mode.",
-                Style::default().fg(Theme::MUTED),
-            ),
-        ),
-    ])
+    let summary = Paragraph::new(vec![metric_line(
+        "Watchers",
+        Span::styled(watcher_summary_text(app), Style::default().fg(Theme::TEXT)),
+    )])
     .style(Style::default().bg(Theme::PANEL))
     .block(themed_block("Watcher Summary"));
     frame.render_widget(summary, chunks[0]);

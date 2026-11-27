@@ -3,14 +3,15 @@ use crate::{
     commands::{api::ApiClient, supervisor::lines},
     tui::{
         app::{App, BackgroundEvent},
-        theme::themed_block,
+        theme::{Theme, themed_block},
     },
 };
 use codifix_record::SupervisorResponse;
 use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::{
     layout::Rect,
-    text::Line,
+    style::Style,
+    text::{Line, Span},
     widgets::{Paragraph, Wrap},
 };
 pub(in crate::tui) mod private;
@@ -185,10 +186,16 @@ pub(in crate::tui) fn draw(frame: &mut ratatui::Frame<'_>, app: &App, area: Rect
         text.push(Line::from("No new disclosure consent or installation. Resume permits configured workers to run eligible approved paid work. Already transmitted bytes cannot be recalled."));
     }
     if state.busy {
-        text.push(Line::from("Loading supervisor…"));
+        text.push(Line::styled(
+            "Loading supervisor…",
+            Style::default().fg(Theme::ACCENT),
+        ));
     }
     if let Some(error) = &state.error {
-        text.push(Line::from(error.clone()));
+        text.push(Line::styled(
+            error.clone(),
+            Style::default().fg(Theme::DANGER),
+        ));
     }
     if let Some(response) = &state.response {
         if response.can_control && !response.read_only {
@@ -196,7 +203,60 @@ pub(in crate::tui) fn draw(frame: &mut ratatui::Frame<'_>, app: &App, area: Rect
                 "p: prepare pause | e: prepare resume | confirmation required",
             ));
         }
-        text.extend(lines(response).into_iter().map(Line::from));
+        if let Some(snapshot) = &response.snapshot {
+            text.push(Line::from(vec![
+                Span::styled("POLICY ", Style::default().fg(Theme::ACCENT)),
+                Span::styled(
+                    snapshot
+                        .policy
+                        .as_ref()
+                        .map(|policy| {
+                            if policy.revoked {
+                                "revoked"
+                            } else if policy.enabled {
+                                "enabled"
+                            } else {
+                                "paused"
+                            }
+                        })
+                        .unwrap_or("not installed"),
+                    Style::default().fg(snapshot
+                        .policy
+                        .as_ref()
+                        .map(|policy| {
+                            if policy.revoked {
+                                Theme::DANGER
+                            } else if policy.enabled {
+                                Theme::SUCCESS
+                            } else {
+                                Theme::WARNING
+                            }
+                        })
+                        .unwrap_or(Theme::MUTED)),
+                ),
+                Span::styled(
+                    format!(
+                        " · observed {} · {} history entries",
+                        snapshot.observed_at.format("%m-%d %H:%M"),
+                        snapshot.journal.len()
+                    ),
+                    Style::default().fg(Theme::MUTED),
+                ),
+            ]));
+        }
+        text.extend(lines(response).into_iter().map(|line| {
+            let color = if line.starts_with("History") {
+                Theme::ACCENT
+            } else if line.starts_with("Policy ")
+                || line.starts_with("Disclosure grant:")
+                || line.starts_with("Execution not integrated")
+            {
+                Theme::WARNING
+            } else {
+                Theme::TEXT
+            };
+            Line::styled(line, Style::default().fg(color))
+        }));
     } else if !state.busy && state.error.is_none() {
         text.push(Line::from(
             "Press r to inspect this instance. Global memory_read is required.",

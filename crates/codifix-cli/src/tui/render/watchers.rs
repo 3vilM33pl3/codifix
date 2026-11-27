@@ -47,7 +47,6 @@ pub(in crate::tui) fn watcher_detail_lines(app: &App) -> Vec<Line<'static>> {
                 "No watcher presence reported.",
                 Style::default().fg(Theme::MUTED),
             )),
-            Line::from(""),
             Line::from(Span::styled(
                 "Start the manager with `codifix watcher manager enable`, or use `codifix watcher enable --project <slug>` / `codifix watcher run --project <slug>` for manual mode.",
                 Style::default().fg(Theme::MUTED),
@@ -70,116 +69,88 @@ pub(in crate::tui) fn watcher_detail_lines(app: &App) -> Vec<Line<'static>> {
         ];
     }
 
-    let mut lines = vec![Line::from(Span::styled(
-        format!(
-            "{} active watcher(s), stale after {}s.",
-            summary.active_count, summary.stale_after_seconds
-        ),
-        Style::default().fg(Theme::TEXT),
-    ))];
-    if summary.unhealthy_count > 0 {
-        lines.push(Line::from(Span::styled(
-            format!(
-                "{} watcher(s) currently unhealthy.",
-                summary.unhealthy_count
-            ),
-            Style::default().fg(Theme::WARNING),
-        )));
-    }
-    if let Some(last_heartbeat) = summary.last_heartbeat_at {
-        lines.push(Line::from(vec![
-            label_span("Last heartbeat: "),
-            Span::styled(
-                format_timestamp_full(last_heartbeat),
-                Style::default().fg(Theme::TEXT),
-            ),
-        ]));
-    }
-    lines.push(Line::from(""));
+    let mut lines = vec![Line::styled(
+        "HOST             PID     MODE       HEALTH      HEARTBEAT",
+        Style::default().fg(Theme::ACCENT),
+    )];
     for watcher in &summary.watchers {
         lines.push(Line::from(vec![
             Span::styled(
-                format!("{} ", watcher.hostname),
-                Style::default().fg(Theme::ACCENT),
-            ),
-            Span::styled(
-                format!("pid={} ", watcher.pid),
-                Style::default().fg(Theme::ACCENT_STRONG),
-            ),
-            Span::styled(
-                format!("{} ", watcher.mode),
+                format!(
+                    "{:16.16} {:7} {:10.10} ",
+                    watcher.hostname, watcher.pid, watcher.mode
+                ),
                 Style::default().fg(Theme::TEXT),
+            ),
+            Span::styled(
+                format!("{:11}", watcher_health_label(&watcher.health)),
+                watcher_health_span(&watcher.health).style,
             ),
             Span::styled(
                 format_timestamp_short(watcher.last_heartbeat_at),
                 Style::default().fg(Theme::MUTED),
             ),
         ]));
+    }
+    lines.push(Line::from(section_span("Watcher details")));
+    for watcher in &summary.watchers {
         lines.push(Line::from(vec![
-            label_span("  status: "),
+            Span::styled(
+                format!("{} · ", watcher.hostname),
+                Style::default().fg(Theme::ACCENT),
+            ),
             watcher_health_span(&watcher.health),
             Span::styled(
-                if watcher.managed_by_service {
-                    " managed".to_string()
-                } else {
-                    " manual".to_string()
-                },
-                Style::default().fg(Theme::MUTED),
+                format!(
+                    " · {} · {}",
+                    if watcher.managed_by_service {
+                        "managed"
+                    } else {
+                        "manual"
+                    },
+                    watcher.repo_root
+                ),
+                Style::default().fg(Theme::TEXT),
             ),
         ]));
+        lines.push(Line::from(Span::styled(
+            format!(
+                "Watcher {} · host service {}",
+                watcher.watcher_id, watcher.host_service_id
+            ),
+            Style::default().fg(Theme::MUTED),
+        )));
         if watcher.agent_cli.is_some() || watcher.agent_session_id.is_some() {
-            lines.push(Line::from(Span::styled(
+            lines.push(Line::styled(
                 monitoring_label(watcher),
                 Style::default().fg(Theme::ACCENT),
-            )));
-        }
-        lines.push(Line::from(Span::styled(
-            format!("  repo: {}", watcher.repo_root),
-            Style::default().fg(Theme::MUTED),
-        )));
-        lines.push(Line::from(Span::styled(
-            format!("  watcher: {}", watcher.watcher_id),
-            Style::default().fg(Theme::MUTED),
-        )));
-        if watcher.agent_cli.is_some() || watcher.agent_session_id.is_some() {
-            lines.push(Line::from(Span::styled(
+            ));
+            lines.push(Line::styled(
                 format!(
-                    "  owner: {} session={} pid={}",
-                    watcher
-                        .agent_cli
-                        .clone()
-                        .unwrap_or_else(|| "unknown".to_string()),
-                    watcher
-                        .agent_session_id
-                        .clone()
-                        .unwrap_or_else(|| "n/a".to_string()),
+                    "Owner session {} · pid {}",
+                    watcher.agent_session_id.as_deref().unwrap_or("n/a"),
                     watcher
                         .agent_pid
-                        .map(|value| value.to_string())
-                        .unwrap_or_else(|| "n/a".to_string()),
+                        .map(|pid| pid.to_string())
+                        .unwrap_or_else(|| "n/a".into())
                 ),
                 Style::default().fg(Theme::MUTED),
-            )));
+            ));
         }
-        lines.push(Line::from(Span::styled(
-            format!("  host service: {}", watcher.host_service_id),
+        lines.push(Line::styled(
+            format!(
+                "Restart attempts {} · last {}",
+                watcher.restart_attempt_count,
+                watcher
+                    .last_restart_attempt_at
+                    .map(format_timestamp_full)
+                    .unwrap_or_else(|| "never".into())
+            ),
             Style::default().fg(Theme::MUTED),
-        )));
-        lines.push(Line::from(Span::styled(
-            format!("  restart attempts: {}", watcher.restart_attempt_count),
-            Style::default().fg(Theme::MUTED),
-        )));
-        if let Some(last_restart) = watcher.last_restart_attempt_at {
-            lines.push(Line::from(Span::styled(
-                format!(
-                    "  last restart attempt: {}",
-                    format_timestamp_full(last_restart)
-                ),
-                Style::default().fg(Theme::MUTED),
-            )));
-        }
-        lines.push(Line::from(""));
+        ));
     }
+    lines.push(Line::styled("Manager: codifix watcher manager enable · manual: codifix watcher enable/run --project <slug>", Style::default().fg(Theme::MUTED)));
+
     lines
 }
 

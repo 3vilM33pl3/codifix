@@ -23,8 +23,11 @@ pub(in crate::tui) fn draw_skills_tab(
         .constraints([Constraint::Length(4), Constraint::Min(0)])
         .split(area);
     let chunks = Layout::default()
-        .direction(Direction::Horizontal)
-        .constraints([Constraint::Percentage(42), Constraint::Percentage(58)])
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Length(if area.height >= 27 { 10 } else { 7 }),
+            Constraint::Min(5),
+        ])
         .split(outer[1]);
 
     let inventory = &app.meta.skill_inventory;
@@ -177,7 +180,6 @@ pub(in crate::tui) fn draw_skills_tab(
                 Span::styled(detail.clone(), Style::default().fg(Theme::WARNING)),
             ]));
         }
-        lines.push(Line::from(""));
         lines.push(Line::from(Span::styled(
             "SKILL.md",
             Style::default()

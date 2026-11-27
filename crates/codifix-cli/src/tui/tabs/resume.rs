@@ -24,7 +24,6 @@ pub(in crate::tui) fn draw_resume_tab(
                 "Refreshing resume in the background...",
                 Style::default().fg(Theme::ACCENT),
             )));
-            lines.push(Line::from(""));
         }
         lines.push(Line::from(vec![
             label_span("Project: "),
@@ -51,7 +50,6 @@ pub(in crate::tui) fn draw_resume_tab(
             )));
         }
         if let Some(current_thread) = &response.current_thread {
-            lines.push(Line::from(""));
             lines.push(Line::from(vec![section_span("Current Thread")]));
             lines.push(Line::from(Span::styled(
                 current_thread.clone(),
@@ -59,7 +57,6 @@ pub(in crate::tui) fn draw_resume_tab(
             )));
         }
         if let Some(action) = &response.primary_next_step {
-            lines.push(Line::from(""));
             lines.push(Line::from(vec![section_span("Next Step")]));
             lines.push(Line::from(Span::styled(
                 format!("{}: {}", action.title, action.rationale),
@@ -73,7 +70,6 @@ pub(in crate::tui) fn draw_resume_tab(
             }
         }
         if !response.change_summary.is_empty() {
-            lines.push(Line::from(""));
             lines.push(Line::from(vec![section_span("What Changed")]));
             for item in &response.change_summary {
                 lines.push(Line::from(Span::styled(
@@ -83,7 +79,6 @@ pub(in crate::tui) fn draw_resume_tab(
             }
         }
         if !response.attention_items.is_empty() {
-            lines.push(Line::from(""));
             lines.push(Line::from(vec![section_span("Needs Attention")]));
             for item in &response.attention_items {
                 lines.push(Line::from(Span::styled(
@@ -93,7 +88,6 @@ pub(in crate::tui) fn draw_resume_tab(
             }
         }
         if !response.context_items.is_empty() {
-            lines.push(Line::from(""));
             lines.push(Line::from(vec![section_span("Keep In Mind")]));
             for item in &response.context_items {
                 lines.push(Line::from(vec![
@@ -106,7 +100,6 @@ pub(in crate::tui) fn draw_resume_tab(
             }
         }
         if !response.secondary_next_steps.is_empty() {
-            lines.push(Line::from(""));
             lines.push(Line::from(vec![section_span("Other Useful Follow-Ups")]));
             for action in &response.secondary_next_steps {
                 lines.push(Line::from(Span::styled(
@@ -122,7 +115,6 @@ pub(in crate::tui) fn draw_resume_tab(
             }
         }
         if !response.warnings.is_empty() {
-            lines.push(Line::from(""));
             lines.push(Line::from(vec![section_span("All Warnings")]));
             for warning in &response.warnings {
                 lines.push(Line::from(Span::styled(
@@ -132,7 +124,6 @@ pub(in crate::tui) fn draw_resume_tab(
             }
         }
         if !response.actions.is_empty() {
-            lines.push(Line::from(""));
             lines.push(Line::from(vec![section_span("All Suggested Next Actions")]));
             for action in &response.actions {
                 lines.push(Line::from(Span::styled(
@@ -152,11 +143,9 @@ pub(in crate::tui) fn draw_resume_tab(
             && response.attention_items.is_empty()
             && response.context_items.is_empty()
         {
-            lines.push(Line::from(""));
             append_resume_briefing_lines(&mut lines, &response.briefing);
         }
         if !response.timeline.is_empty() {
-            lines.push(Line::from(""));
             lines.push(Line::from(vec![section_span("Recent Timeline")]));
             for event in response.timeline.iter().take(8) {
                 lines.push(Line::from(Span::styled(

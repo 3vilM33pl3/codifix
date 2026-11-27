@@ -18,8 +18,11 @@ pub(in crate::tui) fn draw_automations_tab(
 ) {
     let app = ctx.app;
     let chunks = Layout::default()
-        .direction(Direction::Horizontal)
-        .constraints([Constraint::Percentage(44), Constraint::Percentage(56)])
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Length(if area.height >= 27 { 10 } else { 7 }),
+            Constraint::Min(5),
+        ])
         .split(area);
 
     let Some(snapshot) = app.automations.snapshot.as_ref() else {
@@ -140,7 +143,6 @@ fn automation_detail_lines(
                 Style::default().fg(Theme::TEXT),
             ),
         ]),
-        Line::from(""),
     ];
 
     if let Some(state) = &snapshot.global_state {
@@ -232,7 +234,6 @@ fn automation_detail_lines(
         )));
     }
 
-    lines.push(Line::from(""));
     lines.push(Line::from(Span::styled(
         "Latest Run",
         Style::default()
@@ -300,7 +301,6 @@ fn automation_detail_lines(
         .iter()
         .filter(|approval| approval.loop_id == item.definition.loop_id)
         .collect::<Vec<_>>();
-    lines.push(Line::from(""));
     lines.push(Line::from(Span::styled(
         format!("Pending Approvals ({})", approvals.len()),
         Style::default()
@@ -325,7 +325,6 @@ fn automation_detail_lines(
     }
 
     if !snapshot.warnings.is_empty() {
-        lines.push(Line::from(""));
         lines.push(Line::from(Span::styled(
             "Warnings",
             Style::default()

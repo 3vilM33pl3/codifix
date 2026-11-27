@@ -17,8 +17,11 @@ pub(in crate::tui) fn draw_agents_tab(
 ) {
     let app = ctx.app;
     let chunks = Layout::default()
-        .direction(Direction::Horizontal)
-        .constraints([Constraint::Percentage(48), Constraint::Percentage(52)])
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Length(if area.height >= 27 { 10 } else { 7 }),
+            Constraint::Min(5),
+        ])
         .split(area);
 
     if app.agents.agent_loading && app.agents.agent_snapshot.is_none() {
@@ -64,11 +67,11 @@ pub(in crate::tui) fn draw_agents_tab(
     let table = Table::new(
         rows,
         [
-            Constraint::Length(20),
+            Constraint::Length(if area.width >= 110 { 20 } else { 12 }),
             Constraint::Length(7),
             Constraint::Length(8),
-            Constraint::Length(8),
             Constraint::Length(7),
+            Constraint::Length(5),
             Constraint::Percentage(100),
         ],
     )

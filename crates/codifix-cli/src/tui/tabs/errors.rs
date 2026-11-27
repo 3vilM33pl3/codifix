@@ -23,8 +23,11 @@ pub(in crate::tui) fn draw_errors_tab(
         .errors_selected_index
         .min(items.len().saturating_sub(1));
     let chunks = Layout::default()
-        .direction(Direction::Horizontal)
-        .constraints([Constraint::Percentage(44), Constraint::Percentage(56)])
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Length(if area.height >= 27 { 10 } else { 7 }),
+            Constraint::Min(5),
+        ])
         .split(area);
 
     let header = Row::new(["When", "Sev", "Source", "Component", "Summary"]).style(
@@ -39,8 +42,8 @@ pub(in crate::tui) fn draw_errors_tab(
         [
             Constraint::Length(16),
             Constraint::Length(7),
-            Constraint::Length(12),
-            Constraint::Length(13),
+            Constraint::Length(9),
+            Constraint::Length(10),
             Constraint::Percentage(100),
         ],
     )

@@ -265,7 +265,6 @@ pub(in crate::tui) fn error_detail_lines(item: &ErrorItem) -> Vec<Line<'static>>
         )),
     ];
     if let Some(explanation) = &diagnostic.explanation {
-        lines.push(Line::from(""));
         lines.push(Line::from(vec![section_span("Explanation")]));
         lines.push(Line::from(Span::styled(
             explanation.clone(),
@@ -273,7 +272,6 @@ pub(in crate::tui) fn error_detail_lines(item: &ErrorItem) -> Vec<Line<'static>>
         )));
     }
     if let Some(fix_hint) = &diagnostic.fix_hint {
-        lines.push(Line::from(""));
         lines.push(Line::from(vec![section_span("How To Fix")]));
         lines.push(Line::from(Span::styled(
             fix_hint.clone(),
@@ -281,7 +279,6 @@ pub(in crate::tui) fn error_detail_lines(item: &ErrorItem) -> Vec<Line<'static>>
         )));
     }
     if diagnostic.doctor_hint.is_some() || diagnostic.command_hint.is_some() {
-        lines.push(Line::from(""));
         lines.push(Line::from(vec![section_span("Commands")]));
         if let Some(command) = &diagnostic.doctor_hint {
             lines.push(Line::from(vec![
@@ -297,7 +294,6 @@ pub(in crate::tui) fn error_detail_lines(item: &ErrorItem) -> Vec<Line<'static>>
         }
     }
     if let Some(raw_error) = &diagnostic.raw_error {
-        lines.push(Line::from(""));
         lines.push(Line::from(vec![section_span("Raw Error")]));
         for line in raw_error.lines().take(12) {
             lines.push(Line::from(Span::styled(

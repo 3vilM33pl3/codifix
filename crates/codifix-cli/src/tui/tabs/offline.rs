@@ -3,7 +3,7 @@ use crate::{
     commands::api::{ApiClient, cache_scope_matches},
     tui::{
         app::{App, BackgroundEvent},
-        theme::themed_block,
+        theme::{Theme, themed_block},
     },
 };
 use codifix_record::{
@@ -12,7 +12,8 @@ use codifix_record::{
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{
     layout::Rect,
-    text::Line,
+    style::Style,
+    text::{Line, Span},
     widgets::{Paragraph, Wrap},
 };
 
@@ -272,10 +273,67 @@ pub(in crate::tui) fn plain(value: &str) -> String {
 }
 fn content(state: &OfflineState) -> Vec<Line<'static>> {
     let mut lines = vec![
-        Line::from("h: first curated result's owner history; n: next history page"),
-        Line::from("Read-only local excerpts; no remote search or model forwarding."),
-        Line::from("Offline copy may be stale; observed sync is NOT current remote authority."),
+        Line::styled(
+            "Read-only local excerpts · cached observations may be stale",
+            Style::default().fg(Theme::WARNING),
+        ),
+        Line::styled(
+            "/ search · h owner history · n history page · r refresh",
+            Style::default().fg(Theme::MUTED),
+        ),
     ];
+    if let Some(list) = &state.list {
+        lines.push(Line::styled(
+            "  AREA             PROJECT   CACHE       OBSERVED      CURSOR",
+            Style::default().fg(Theme::ACCENT),
+        ));
+        for (i, project) in list.projects.iter().enumerate() {
+            let label = if project.sync_error.is_some() {
+                "sync error"
+            } else if project.initialized {
+                "cached"
+            } else {
+                "pending"
+            };
+            lines.push(
+                Line::from(vec![
+                    Span::styled(
+                        format!(
+                            "{} {:16.16} {:8}  ",
+                            if i == state.selected { ">" } else { " " },
+                            plain(&project.area),
+                            &project.project_id.to_string()[..8]
+                        ),
+                        Style::default().fg(Theme::TEXT),
+                    ),
+                    Span::styled(
+                        format!("{label:10}  "),
+                        Style::default().fg(if project.sync_error.is_some() {
+                            Theme::DANGER
+                        } else {
+                            Theme::MUTED
+                        }),
+                    ),
+                    Span::styled(
+                        format!(
+                            "{}  {}",
+                            project
+                                .observed_at
+                                .map(|at| at.format("%m-%d %H:%M").to_string())
+                                .unwrap_or_else(|| "unknown".into()),
+                            project.cursor
+                        ),
+                        Style::default().fg(Theme::MUTED),
+                    ),
+                ])
+                .style(if i == state.selected {
+                    Style::default().bg(Theme::SELECTION_BG)
+                } else {
+                    Style::default()
+                }),
+            );
+        }
+    }
     if let Some(history) = &state.history {
         lines.push(Line::from(format!(
             "Owner history {} · read-only",
@@ -307,10 +365,16 @@ fn content(state: &OfflineState) -> Vec<Line<'static>> {
         }
     }
     if state.busy {
-        lines.push(Line::from("Loading local cache…"));
+        lines.push(Line::styled(
+            "Loading local cache…",
+            Style::default().fg(Theme::ACCENT),
+        ));
     }
     if let Some(e) = &state.error {
-        lines.push(Line::from(format!("Unavailable/denied: {}", plain(e))));
+        lines.push(Line::styled(
+            format!("Unavailable/denied: {}", plain(e)),
+            Style::default().fg(Theme::DANGER),
+        ));
     }
     if let Some(list) = &state.list {
         lines.push(Line::from(format!(

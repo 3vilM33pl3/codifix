@@ -3,14 +3,15 @@ use crate::{
     commands::api::ApiClient,
     tui::{
         app::{App, BackgroundEvent},
-        theme::themed_block,
+        theme::{Theme, themed_block},
     },
 };
 use codifix_record::{JobDetail, JobStatus, ProjectJobsResponse};
 use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::{
     layout::Rect,
-    text::Line,
+    style::Style,
+    text::{Line, Span},
     widgets::{Paragraph, Wrap},
 };
 use uuid::Uuid;
@@ -169,8 +170,12 @@ impl App {
 pub(in crate::tui) fn draw(frame: &mut ratatui::Frame<'_>, app: &App, area: Rect) {
     let state = &app.jobs;
     let mut lines = vec![Line::from(format!(
-        "Project {} | filter {:?} | r refresh",
-        app.project, state.status
+        "{} · filter {} · r refresh / s filter / Enter detail",
+        app.project,
+        state
+            .status
+            .map(|status| format!("{status:?}"))
+            .unwrap_or_else(|| "all".into())
     ))];
     if state.busy {
         lines.push(Line::from("Loading…"));
@@ -196,32 +201,81 @@ pub(in crate::tui) fn draw(frame: &mut ratatui::Frame<'_>, app: &App, area: Rect
         && state.detail.is_none()
         && state.pending.is_none()
     {
-        lines.push(Line::from(format!("Queued {} running {} retry-wait {} blocked {} failed {} | worker {} last poll {:?} | oldest ready {:?}s", page.stats.queued,page.stats.running,page.stats.retry_wait,page.stats.blocked,page.stats.failed,page.worker.enabled,page.worker.last_poll_at,page.stats.oldest_ready_age_seconds)));
-        if page.read_only {
-            lines.push(Line::from("Read-only service: retry disabled."));
-        }
+        lines.push(Line::from(format!(
+            "Queued {} · running {} · retry {} · blocked {} · failed {} · worker {}",
+            page.stats.queued,
+            page.stats.running,
+            page.stats.retry_wait,
+            page.stats.blocked,
+            page.stats.failed,
+            if page.worker.enabled { "on" } else { "off" }
+        )));
+        lines.push(Line::from(format!(
+            "Worker poll {} · oldest ready {}s{}",
+            page.worker
+                .last_poll_at
+                .map(|at| at.format("%m-%d %H:%M").to_string())
+                .unwrap_or_else(|| "never".into()),
+            page.stats
+                .oldest_ready_age_seconds
+                .map(|age| age.to_string())
+                .unwrap_or_else(|| "—".into()),
+            if page.read_only { " · read only" } else { "" }
+        )));
         if page.page.jobs.is_empty() {
             lines.push(Line::from("No jobs match this page and filter."));
         }
+        lines.push(Line::styled(
+            "  JOB       KIND                  STATUS      GEN TRY  AVAILABLE",
+            Style::default().fg(Theme::ACCENT),
+        ));
+        let visible = usize::from(area.height.saturating_sub(9)).max(1);
         for (i, job) in page
             .page
             .jobs
             .iter()
             .enumerate()
-            .skip(state.selected.saturating_sub(4))
-            .take(9)
+            .skip(state.selected.saturating_sub(visible.saturating_sub(1)))
+            .take(visible)
         {
-            lines.push(Line::from(format!(
-                "{} {} {:?} {:?} gen={} attempts={} reason={:?} failure={:?}",
-                if i == state.selected { ">" } else { " " },
-                job.id,
-                job.kind,
-                job.status,
-                job.generation,
-                job.attempts,
-                job.reason,
-                job.last_failure
-            )));
+            let status_color = match job.status {
+                JobStatus::Failed | JobStatus::Blocked => Theme::DANGER,
+                JobStatus::Running => Theme::ACCENT_STRONG,
+                JobStatus::Succeeded => Theme::SUCCESS,
+                JobStatus::RetryWait => Theme::WARNING,
+                _ => Theme::MUTED,
+            };
+            lines.push(
+                Line::from(vec![
+                    Span::styled(
+                        format!(
+                            "{} {:8}  {:20.20}  ",
+                            if i == state.selected { ">" } else { " " },
+                            &job.id.to_string()[..8],
+                            format!("{:?}", job.kind)
+                        ),
+                        Style::default().fg(Theme::TEXT),
+                    ),
+                    Span::styled(
+                        format!("{:10.10}", format!("{:?}", job.status)),
+                        Style::default().fg(status_color),
+                    ),
+                    Span::styled(
+                        format!(
+                            " {:3} {:3}  {}",
+                            job.generation,
+                            job.attempts,
+                            job.available_at.format("%m-%d %H:%M")
+                        ),
+                        Style::default().fg(Theme::MUTED),
+                    ),
+                ])
+                .style(if i == state.selected {
+                    Style::default().bg(Theme::SELECTION_BG)
+                } else {
+                    Style::default()
+                }),
+            );
         }
         if page.page.next_after.is_some() {
             lines.push(Line::from("PgDn: next page"));
@@ -241,6 +295,10 @@ pub(in crate::tui) fn draw(frame: &mut ratatui::Frame<'_>, app: &App, area: Rect
             detail.job.available_at,
             detail.dependencies
         ))];
+        content.push(Line::from(format!(
+            "Generation {} · attempts {} · reason {:?} · failure {:?}",
+            detail.job.generation, detail.job.attempts, detail.job.reason, detail.job.last_failure
+        )));
         for a in &detail.history {
             content.push(Line::from(format!(
                 "Generation {} attempt {}: {:?}, failure {:?}, uncertain={} | {} to {:?}",
@@ -266,10 +324,13 @@ pub(in crate::tui) fn draw(frame: &mut ratatui::Frame<'_>, app: &App, area: Rect
         }
         lines.extend(content.into_iter().skip(usize::from(state.scroll)));
     }
-    frame.render_widget(
-        Paragraph::new(lines)
-            .wrap(Wrap { trim: false })
-            .block(themed_block("Jobs")),
-        area,
-    );
+    let paragraph = Paragraph::new(lines)
+        .style(Style::default().fg(Theme::TEXT))
+        .block(themed_block("Jobs"));
+    let paragraph = if state.detail.is_some() || state.pending.is_some() {
+        paragraph.wrap(Wrap { trim: false })
+    } else {
+        paragraph
+    };
+    frame.render_widget(paragraph, area);
 }

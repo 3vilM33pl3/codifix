@@ -82,7 +82,6 @@ pub(in crate::tui) fn agent_detail_lines(
         .filter(|rl| selected_agent_cli.is_none_or(|cli| cli == rl.source))
         .collect();
     if !matching_limits.is_empty() {
-        lines.push(Line::from(""));
         lines.push(Line::from(vec![section_span("Rate Limits")]));
         for rate_limit in &matching_limits {
             lines.push(Line::from(vec![
@@ -109,7 +108,6 @@ pub(in crate::tui) fn agent_detail_lines(
     }
 
     if !snapshot.orphan_ports.is_empty() {
-        lines.push(Line::from(""));
         lines.push(Line::from(vec![section_span("Open Orphan Ports")]));
         for orphan in snapshot.orphan_ports.iter().take(6) {
             lines.push(Line::from(Span::styled(
@@ -123,7 +121,6 @@ pub(in crate::tui) fn agent_detail_lines(
     }
 
     let Some(session) = snapshot.sessions.get(app.agents.agent_selected_index) else {
-        lines.push(Line::from(""));
         lines.push(Line::from(Span::styled(
             "No agent sessions are currently visible.",
             Style::default().fg(Theme::MUTED),
@@ -131,7 +128,6 @@ pub(in crate::tui) fn agent_detail_lines(
         return lines;
     };
 
-    lines.push(Line::from(""));
     lines.push(Line::from(vec![section_span("Selected Session")]));
     lines.push(Line::from(vec![
         label_span("Project: "),
@@ -208,7 +204,6 @@ pub(in crate::tui) fn agent_detail_lines(
     ]));
 
     if !session.children.is_empty() {
-        lines.push(Line::from(""));
         lines.push(Line::from(vec![section_span("Child Processes")]));
         for child in session.children.iter().take(8) {
             lines.push(Line::from(Span::styled(
