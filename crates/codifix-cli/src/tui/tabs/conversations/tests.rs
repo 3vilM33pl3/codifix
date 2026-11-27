@@ -624,6 +624,57 @@ fn directional_panes_follow_actual_sender_and_keep_timestamp_and_identity() {
 }
 
 #[test]
+fn rendered_messages_have_distinct_sender_timestamp_and_body_styles() {
+    use crate::tui::theme::Theme;
+    use ratatui::style::Modifier;
+
+    let mut state = state();
+    state.detail = Some(live_item(
+        9,
+        "outgoing",
+        &[
+            (1, "request", "Check status"),
+            (2, "clarification", "Which node?"),
+            (3, "answer", "The first one"),
+        ],
+    ));
+    for (width, height) in [(80, 24), (120, 34)] {
+        let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+        terminal
+            .draw(|frame| {
+                let area = frame.area();
+                panes::draw(frame, panes::agent(&state, false), area, 0);
+            })
+            .unwrap();
+        let cells = terminal.backend().buffer();
+        let locate = |text: &str| {
+            for y in 0..height {
+                let row: String = (0..width).map(|x| cells[(x, y)].symbol()).collect();
+                if let Some(byte) = row.find(text) {
+                    return (row[..byte].chars().count() as u16, y);
+                }
+            }
+            panic!("Missing {text} at {width}x{height}");
+        };
+        let local = locate("workshop");
+        let peer = locate("homelab");
+        let time = locate("1970-01-01 00:00:01Z");
+        let body = locate("Check status");
+        assert!(local.0 < width / 2 && peer.0 > width / 2);
+        assert_eq!(time.1, local.1);
+        assert_eq!(body.1, local.1 + 1);
+        assert_eq!(locate("The first one").1, body.1 + 2);
+        assert_eq!(cells[local].fg, cells[locate("Outgoing")].fg);
+        assert_eq!(cells[peer].fg, cells[locate("Incoming")].fg);
+        assert_ne!(cells[local].fg, cells[peer].fg);
+        assert!(cells[local].modifier.contains(Modifier::BOLD));
+        assert_eq!(cells[time].fg, Theme::MUTED);
+        assert_eq!(cells[body].fg, Theme::TEXT);
+        assert_ne!(cells[local].bg, cells[body].bg);
+    }
+}
+
+#[test]
 fn directional_panes_reach_long_tails_at_approved_viewport_sizes() {
     for (width, height) in [(120, 24), (80, 14), (1, 1)] {
         let mut s = state();
