@@ -5,6 +5,7 @@ import base64
 from contextlib import ExitStack, contextmanager
 from datetime import datetime, timedelta, timezone
 import fcntl
+import functools
 import hashlib
 from getpass import getpass
 from http.client import HTTPConnection, HTTPException
@@ -247,6 +248,36 @@ def pg(container, database, statement):
                   input=statement, capture_output=True, text=True).stdout.strip()
 
 
+def native_backends(state):
+    path = state / "native-backends.json"
+    try:
+        content = enrollment_file(path)
+    except FileNotFoundError:
+        require(not os.environ.get("CODIFIX_LINEAR_REQUIRE_NATIVE"),
+                "The native Linear backend configuration is missing.")
+        return None
+    config = json.loads(content)
+    require(isinstance(config, dict) and set(config) == {"database_port"},
+            "Native Linear backends require a database_port.")
+    port = config["database_port"]
+    require(type(port) is int and 1 <= port <= 65535,
+            "Native Linear PostgreSQL requires a valid loopback port.")
+    return port
+
+
+def native_pg(port, database, password, statement):
+    env = {**os.environ, "PGPASSWORD": password}
+    for variable in ("PGSERVICE", "PGSERVICEFILE", "PGHOSTADDR"):
+        env.pop(variable, None)
+    result = subprocess.run(
+        ["psql", "-XAt", "-w", "-v", "ON_ERROR_STOP=1", "-h", "127.0.0.1",
+         "-p", str(port), "-U", database, "-d", database],
+        input=statement, capture_output=True, text=True, env=env,
+    )
+    require(result.returncode == 0, f"Native PostgreSQL query failed for {database}.")
+    return result.stdout.strip()
+
+
 def tls_pair(state):
     root = state / "peer-root.pem"
     key = state / "peer-key.pem"
@@ -359,19 +390,23 @@ def launch(stack, argv, environment, log):
     return process
 
 
-def bootstrap(cli, state, container, role, records, url):
+def bootstrap(cli, state, container, role, records, url, query):
     log = state / f"{role}-schema.log"
     database = "codifix_" + role
     require(records["password"].isalnum(), "Invalid database credential in installation state.")
-    statement = rf"""
+    if container is not None:
+        statement = rf"""
 SELECT format('CREATE ROLE %I LOGIN PASSWORD %L','{database}','{records["password"]}')
 WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='{database}') \gexec
 SELECT format('CREATE DATABASE %I OWNER %I','{database}','{database}')
 WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname='{database}') \gexec
 REVOKE CONNECT ON DATABASE {database} FROM PUBLIC;
 """
-    pg(container, "postgres", statement)
-    pg(container, database, "CREATE EXTENSION IF NOT EXISTS vector;")
+        pg(container, "postgres", statement)
+        pg(container, database, "CREATE EXTENSION IF NOT EXISTS vector;")
+    else:
+        require(query("SELECT count(*) FROM pg_extension WHERE extname = 'vector';") == "1",
+                f"Provision the vector extension in {database} before starting Linear.")
     port = local_port()
     config = state / f"{role}-schema.toml"
     save(config, f'[service]\nbind_addr="127.0.0.1:{port}"\napi_token="{secrets.token_hex(32)}"\n'
@@ -382,7 +417,7 @@ REVOKE CONNECT ON DATABASE {database} FROM PUBLIC;
                       {"PATH": os.environ["PATH"], "HOME": str(state), "CODIFIX_PROFILE": "prod"}, log)
         wait_health(proc, f"http://127.0.0.1:{port}/healthz", f"{role} database", log)
     pid = str(UUID(records["project"]))
-    pg(container, database, f"""INSERT INTO projects(id,slug,name,root_path)
+    query(f"""INSERT INTO projects(id,slug,name,root_path)
 VALUES ('{pid}','linear-workflow','Private Linear workflow','/synthetic/linear-workflow')
 ON CONFLICT (id) DO NOTHING;""")
 
@@ -597,13 +632,12 @@ def grant_document(role, record, mandate_id, resource):
     }}
 
 
-def install_grant(agency, state, config, env, container, database, grant, check_existing=False):
+def install_grant(agency, state, config, env, query, database, grant, check_existing=False):
     mandate = grant["mandate"]
     mandate_id = str(UUID(mandate["id"]))
     if check_existing:
-        current = pg(container, database,
-                     f"SELECT jsonb_build_object('project_id', project_id, 'mandate', document) "
-                     f"FROM agency_mandates WHERE id='{mandate_id}';")
+        current = query(f"SELECT jsonb_build_object('project_id', project_id, 'mandate', document) "
+                        f"FROM agency_mandates WHERE id='{mandate_id}';")
         if current:
             current = json.loads(current)
             immutable = ("id", "issuer_instance_id", "subject_instance_id", "specialist_id",
@@ -613,7 +647,7 @@ def install_grant(agency, state, config, env, container, database, grant, check_
                     "An existing Linear grant conflicts with its configured project. Use a new mandate ID.")
             return
     else:
-        existing = pg(container, database, f"SELECT count(*) FROM agency_mandates WHERE id='{mandate_id}';")
+        existing = query(f"SELECT count(*) FROM agency_mandates WHERE id='{mandate_id}';")
         if existing != "0":
             return
     filename = f"{database}-{mandate_id}-grant.json" if check_existing else f"{mandate['specialist_id']}-grant.json"
@@ -761,8 +795,10 @@ def main():
     if args.attach or (not args.serve and not args.fixture_endpoint and state == DEFAULT_STATE.resolve()):
         return attach(args, state)
     global DOCKER_GROUP
-    DOCKER_GROUP = docker_access()
     with state_lock(state, "launch.lock", blocking=False), ExitStack() as stack:
+        native_port = native_backends(state)
+        if native_port is None:
+            DOCKER_GROUP = docker_access()
         marker = state / "resident.json"
         marker.unlink(missing_ok=True)
         scope, token = configure_access(state, endpoint, interactive=not args.serve)
@@ -776,12 +812,17 @@ def main():
         except (SetupError, OSError, ValueError) as error:
             print(f"Additional Linear project enrollment stopped. {error}", file=sys.stderr)
             projects = {}
-        pg_container, pg_address = start_database(install)
-        pds_command = ["bash", str(Path(__file__).parent / "private-pds/install.sh"), str(state / "private-pds")]
-        if DOCKER_GROUP:
-            pds_command = [*DOCKER_GROUP, shlex.join(pds_command)]
-        accounts_path = subprocess.check_output(pds_command, text=True).strip()
-        settings = read(Path(accounts_path))
+        if native_port is None:
+            pg_container, pg_address = start_database(install)
+            pds_command = ["bash", str(Path(__file__).parent / "private-pds/install.sh"), str(state / "private-pds")]
+            if DOCKER_GROUP:
+                pds_command = [*DOCKER_GROUP, shlex.join(pds_command)]
+            accounts_path = Path(subprocess.check_output(pds_command, text=True).strip())
+            settings = read(accounts_path)
+        else:
+            pg_container, pg_address = None, f"127.0.0.1:{native_port}"
+            accounts_path = state / "private-pds/accounts.json"
+            settings = json.loads(enrollment_file(accounts_path))
         pds, accounts = settings["pds_url"], settings["accounts"]
         refresh = start_session_refresh(pds, accounts, state)
         stack.callback(refresh.set)
@@ -804,8 +845,12 @@ def main():
         for role in ROLES:
             here = roles[role]
             database = "codifix_" + role
+            if native_port is None:
+                query = functools.partial(pg, pg_container, database)
+            else:
+                query = functools.partial(native_pg, native_port, database, here["password"])
             url = f"postgresql://{database}:{here['password']}@{pg_address}/{database}"
-            bootstrap(cli, state, pg_container, role, here, url)
+            bootstrap(cli, state, pg_container, role, here, url, query)
             env = {"PATH": os.environ["PATH"], "HOME": str(state), "SSL_CERT_FILE": str(trust_bundle),
                    "CODIFIX_PRIVATE_DATABASE": url, CREDENTIAL: here["operator"]}
             if role == "linear":
@@ -820,12 +865,12 @@ def main():
             wait_health(proc, f"http://127.0.0.1:{ports[role]}/health", role, log)
             resource = {"kind": "linear_project", "id": scope["project_id"]} if role == "linear" else {"kind": "peer", "id": "linear"}
             grant = grant_document(role, here, here["mandate"], resource)
-            install_grant(agency, state, config, env, pg_container, database, grant)
+            install_grant(agency, state, config, env, query, database, grant)
             if role == "linear":
                 for project in projects.values():
                     resource = {"kind": "linear_project", "id": project["project_id"]}
                     grant = grant_document(role, here, project["mandate_id"], resource)
-                    install_grant(agency, state, config, env, pg_container, database, grant, check_existing=True)
+                    install_grant(agency, state, config, env, query, database, grant, check_existing=True)
         profile = write(state / "tui.json", {
             "endpoint": f"http://127.0.0.1:{ports['homelab']}", "peer": "operator", "token_env": CREDENTIAL,
             "local_specialist": "homelab", "local_mandate_id": roles["homelab"]["mandate"],

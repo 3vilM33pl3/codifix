@@ -1,10 +1,12 @@
 import hashlib
 import importlib.util
 import json
+import os
 from pathlib import Path
 import ssl
 import tempfile
 import unittest
+from unittest.mock import patch
 from uuid import uuid4
 
 
@@ -35,6 +37,31 @@ class Enrollment(unittest.TestCase):
 
     def save(self):
         launcher.write(self.input, {"version": 1, "production-homelab": self.row})
+
+    def test_native_backend_can_never_fall_back_when_required(self):
+        settings = self.state / "native-backends.json"
+        with patch.dict(os.environ, {"CODIFIX_LINEAR_REQUIRE_NATIVE": "1"}):
+            with self.assertRaises(launcher.SetupError):
+                launcher.native_backends(self.state)
+            launcher.write(settings, {"database_port": 5432})
+            self.assertEqual(launcher.native_backends(self.state), 5432)
+            launcher.write(settings, {"database_port": True})
+            with self.assertRaises(launcher.SetupError):
+                launcher.native_backends(self.state)
+
+    def test_native_query_uses_loopback_and_the_database_role(self):
+        with patch.dict(os.environ, {"PGHOSTADDR": "192.0.2.1", "PGSERVICE": "unrelated"}):
+            with patch.object(launcher.subprocess, "run") as run:
+                run.return_value.returncode = 0
+                run.return_value.stdout = "1\n"
+                self.assertEqual(launcher.native_pg(5432, "codifix_linear", "fixture", "SELECT 1"), "1")
+        command = run.call_args.args[0]
+        self.assertIn("127.0.0.1", command)
+        self.assertEqual(command[-4:], ["-U", "codifix_linear", "-d", "codifix_linear"])
+        self.assertNotIn("fixture", command)
+        environment = run.call_args.kwargs["env"]
+        self.assertNotIn("PGHOSTADDR", environment)
+        self.assertNotIn("PGSERVICE", environment)
 
     def test_optional_owner_only_no_symlinks(self):
         self.assertIsNone(self.load())
