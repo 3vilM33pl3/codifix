@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 use super::*;
+mod automatic;
 mod renewal;
 use crate::auth::device::tests::{Fixture, fixture};
 use axum::{Router, extract::ConnectInfo, http::HeaderMap, routing::post};
@@ -29,6 +30,7 @@ struct Fake {
     session: Uuid,
     space: SpaceId,
     authority: InstanceId,
+    resume: Arc<tokio::sync::Notify>,
 }
 async fn fake_catalog(
     State(fake): State<Fake>,
@@ -70,7 +72,7 @@ async fn fake_approve(
             .or_insert_with(|| OwnerDeviceApprovalReceipt {
                 request: request.clone(),
                 request_sha256: company_catalog::digest(&request).unwrap(),
-                human_principal_id: Uuid::new_v4(),
+                human_principal_id: fake.human,
                 committed_at: Utc::now(),
             })
             .clone()
@@ -105,6 +107,9 @@ async fn fake_approve(
             wrong.request.subject = "another-human".into();
             wrong.request_sha256 = company_catalog::digest(&wrong.request).unwrap();
             return Ok(Json(wrong));
+        }
+        20 => {
+            fake.resume.notified().await;
         }
         _ => {}
     }
@@ -198,6 +203,7 @@ impl Owner {
             session: f.human.session_id.unwrap(),
             space: SpaceId::new(Uuid::new_v4()).unwrap(),
             authority: InstanceId::new(Uuid::new_v4()).unwrap(),
+            resume: Arc::default(),
         };
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();

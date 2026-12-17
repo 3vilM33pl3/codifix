@@ -14,6 +14,8 @@ struct RenewGrant {
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RenewIntent {
+    #[serde(default)]
+    authority_consent: Option<Uuid>,
     approval: CompanyDeviceApproveRequest,
     human_id: Uuid,
     enrollment_request_id: Uuid,
@@ -120,7 +122,7 @@ pub(super) async fn effective(
     Ok(Some((receipt, until)))
 }
 
-async fn bindings(
+pub(super) async fn bindings(
     state: &AppState,
     tx: &mut Transaction<'_, Postgres>,
     device: Uuid,
@@ -149,7 +151,7 @@ async fn bindings(
     }
     Ok(result)
 }
-fn binding_digest(bindings: &[CompanyDeviceBinding]) -> Result<String, ApiError> {
+pub(super) fn binding_digest(bindings: &[CompanyDeviceBinding]) -> Result<String, ApiError> {
     company_catalog::digest(
         &bindings
             .iter()
@@ -161,7 +163,9 @@ fn binding_digest(bindings: &[CompanyDeviceBinding]) -> Result<String, ApiError>
             .collect::<Vec<_>>(),
     )
 }
-fn selections(bindings: &[CompanyDeviceBinding]) -> Result<Vec<CompanyDeviceSelection>, ApiError> {
+pub(super) fn selections(
+    bindings: &[CompanyDeviceBinding],
+) -> Result<Vec<CompanyDeviceSelection>, ApiError> {
     bindings
         .iter()
         .map(|b| {
@@ -211,7 +215,10 @@ async fn challenge(tx: &mut Transaction<'_, Postgres>, code: &str) -> Result<PgR
     sqlx::query("SELECT *,expires_at>clock_timestamp() AS active FROM onboarding_company_device_renewals WHERE user_code=$1 FOR UPDATE")
         .bind(code).fetch_optional(&mut **tx).await.map_err(ApiError::sql)?.ok_or_else(expired)
 }
-async fn fence(tx: &mut Transaction<'_, Postgres>, device: Uuid) -> Result<(), ApiError> {
+pub(super) async fn fence(
+    tx: &mut Transaction<'_, Postgres>,
+    device: Uuid,
+) -> Result<(), ApiError> {
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))")
         .bind(format!("codifix:company-device-renewal:{device}"))
         .execute(&mut **tx)
@@ -504,11 +511,73 @@ pub(crate) async fn approve(
     Extension(actor): Extension<AuthenticatedPrincipal>,
     Json(request): Json<CompanyDeviceApproveRequest>,
 ) -> Result<Json<OnboardingDevicePollResponse>, ApiError> {
+    approve_with_authority(state, Authority::Browser(actor), request).await
+}
+
+enum Authority {
+    Browser(AuthenticatedPrincipal),
+    StandingConsent(Uuid),
+}
+impl Authority {
+    fn consent(&self) -> Option<Uuid> {
+        match self {
+            Self::Browser(_) => None,
+            Self::StandingConsent(id) => Some(*id),
+        }
+    }
+    async fn prepare(
+        &self,
+        state: &AppState,
+        tx: &mut Transaction<'_, Postgres>,
+    ) -> Result<Uuid, ApiError> {
+        match self {
+            Self::Browser(actor) => Ok(human(state, tx, actor).await?.id),
+            Self::StandingConsent(id) => super::automatic::prepare(state, tx, *id).await,
+        }
+    }
+    async fn check(
+        &self,
+        state: &AppState,
+        tx: &mut Transaction<'_, Postgres>,
+        row: &PgRow,
+    ) -> Result<Vec<CompanyDeviceBinding>, ApiError> {
+        let id: Uuid = row.try_get("renewal_id").map_err(ApiError::sql)?;
+        let automatic:Option<Uuid>=sqlx::query_scalar("SELECT consent_id FROM onboarding_company_device_automatic_attempts WHERE renewal_id=$1")
+            .bind(id).fetch_optional(&mut **tx).await.map_err(ApiError::sql)?;
+        if automatic != self.consent() {
+            return Err(denied());
+        }
+        match self {
+            Self::Browser(actor) => ensure_human(state, tx, actor, row).await,
+            Self::StandingConsent(consent) => {
+                super::automatic::authorize(
+                    state,
+                    tx,
+                    *consent,
+                    row.try_get("device_id").map_err(ApiError::sql)?,
+                )
+                .await
+            }
+        }
+    }
+}
+pub(super) async fn run_standing(
+    state: AppState,
+    consent: Uuid,
+    request: CompanyDeviceApproveRequest,
+) -> Result<Json<OnboardingDevicePollResponse>, ApiError> {
+    approve_with_authority(state, Authority::StandingConsent(consent), request).await
+}
+async fn approve_with_authority(
+    state: AppState,
+    authority: Authority,
+    request: CompanyDeviceApproveRequest,
+) -> Result<Json<OnboardingDevicePollResponse>, ApiError> {
     device::code(&request.user_code)?;
     let mut tx = state.pool()?.begin().await.map_err(ApiError::sql)?;
-    human(&state, &mut tx, &actor).await?;
+    let human_id = authority.prepare(&state, &mut tx).await?;
     let row = challenge(&mut tx, &request.user_code).await?;
-    let bindings = ensure_human(&state, &mut tx, &actor, &row).await?;
+    let bindings = authority.check(&state, &mut tx, &row).await?;
     exact_selections(&request, &bindings)?;
     let id: Uuid = row.try_get("renewal_id").map_err(ApiError::sql)?;
     let replay = response(&mut tx, &row, &bindings).await?;
@@ -526,7 +595,10 @@ pub(crate) async fn approve(
         .try_get::<Option<SqlJson<RenewIntent>>, _>("intent_json")
         .map_err(ApiError::sql)?
     {
-        if saved.0.approval != request || saved.0.base_sha256 != binding_digest(&bindings)? {
+        if saved.0.authority_consent != authority.consent()
+            || saved.0.approval != request
+            || saved.0.base_sha256 != binding_digest(&bindings)?
+        {
             return Err(changed());
         }
         saved.0
@@ -537,8 +609,9 @@ pub(crate) async fn approve(
                 .await
                 .map_err(ApiError::sql)?;
         let intent = RenewIntent {
+            authority_consent: authority.consent(),
             approval: request.clone(),
-            human_id: actor.id,
+            human_id,
             enrollment_request_id: row
                 .try_get("enrollment_request_id")
                 .map_err(ApiError::sql)?,
@@ -604,9 +677,9 @@ pub(crate) async fn approve(
         transport::current_bootstrap(&owner, receipt, &grant.bootstrap).await?;
     }
     let mut tx = state.pool()?.begin().await.map_err(ApiError::sql)?;
-    human(&state, &mut tx, &actor).await?;
+    let final_human = authority.prepare(&state, &mut tx).await?;
     let row = challenge(&mut tx, &request.user_code).await?;
-    let current = ensure_human(&state, &mut tx, &actor, &row).await?;
+    let current = authority.check(&state, &mut tx, &row).await?;
     let replay = response(&mut tx, &row, &current).await?;
     if replay.status == "approved" {
         tx.commit().await.map_err(ApiError::sql)?;
@@ -623,7 +696,8 @@ pub(crate) async fn approve(
     if !fresh
         || !row.try_get::<bool, _>("active").map_err(ApiError::sql)?
         || intent.approval != request
-        || intent.human_id != actor.id
+        || intent.human_id != final_human
+        || intent.authority_consent != authority.consent()
         || intent.registry_sha256 != company_catalog::registry_sha256(&state)?
         || intent.base_sha256 != binding_digest(&current)?
     {
@@ -634,16 +708,28 @@ pub(crate) async fn approve(
         transport::validate_receipt(&grant.request, receipt)?;
         transport::validate_bootstrap(&grant.request, &grant.bootstrap)?;
     }
-    let changed=sqlx::query("UPDATE auth_service_tokens SET expires_at=$2 WHERE id=$1 AND principal_id=$3 AND revoked_at IS NULL AND expires_at=$4 AND $2>expires_at")
+    let changed=sqlx::query("UPDATE auth_service_tokens SET expires_at=$2 WHERE id=$1 AND principal_id=$3 AND revoked_at IS NULL AND expires_at=$4 AND $2>expires_at AND ($5::boolean OR expires_at>clock_timestamp())")
         .bind(current[0].service_token_id).bind(intent.grant_until).bind(current[0].machine_principal_id)
-        .bind(current[0].approval.request.expires_at).execute(&mut *tx).await.map_err(ApiError::sql)?;
+        .bind(current[0].approval.request.expires_at).bind(authority.consent().is_none()).execute(&mut *tx).await.map_err(ApiError::sql)?;
     if changed.rows_affected() != 1 {
         return Err(denied());
     }
     sqlx::query("INSERT INTO onboarding_company_device_renewal_activations(renewal_id,device_id,evidence_json,grant_until) VALUES($1,$2,$3,$4)")
         .bind(id).bind(intent.device_id).bind(SqlJson(Evidence{receipts})).bind(intent.grant_until).execute(&mut *tx).await.map_err(ApiError::sql)?;
     sqlx::query("INSERT INTO auth_audit_events(id,actor_principal_id,event_type,outcome,metadata_json) VALUES($1,$2,'onboarding.company_device.renew','success',$3)")
-        .bind(Uuid::new_v4()).bind(actor.id).bind(json!({"renewal_id":id,"device_id":intent.device_id,"enrollment_request_id":intent.enrollment_request_id,"grant_until":intent.grant_until})).execute(&mut *tx).await.map_err(ApiError::sql)?;
+        .bind(Uuid::new_v4()).bind(human_id).bind(json!({"renewal_id":id,"device_id":intent.device_id,"enrollment_request_id":intent.enrollment_request_id,"grant_until":intent.grant_until,"standing_consent_id":authority.consent()})).execute(&mut *tx).await.map_err(ApiError::sql)?;
+    // An unattended attempt may not cross its prior expiry while waiting on
+    // activation/audit locks. The whole extension is rolled back in that case.
+    if authority.consent().is_some() {
+        let prior_live: bool = sqlx::query_scalar("SELECT $1::timestamptz>clock_timestamp()")
+            .bind(current[0].approval.request.expires_at)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(ApiError::sql)?;
+        if !prior_live {
+            return Err(expired());
+        }
+    }
     let result = response(&mut tx, &row, &current).await?;
     tx.commit().await.map_err(ApiError::sql)?;
     Ok(Json(result))

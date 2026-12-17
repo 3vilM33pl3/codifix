@@ -15,6 +15,7 @@ use serde_json::json;
 use sqlx::{Postgres, Row, Transaction, postgres::PgRow, types::Json as SqlJson};
 use uuid::Uuid;
 
+pub(crate) mod automatic;
 mod enrollment;
 pub(crate) mod renewal;
 #[cfg(test)]

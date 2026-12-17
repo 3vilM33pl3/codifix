@@ -119,6 +119,15 @@ pub(crate) fn build_http_app(state: AppState) -> Router {
             get(crate::auth::company_devices::renewal::review),
         )
         .route(
+            "/v1/onboarding/company/device/automatic-renewal/review",
+            get(crate::auth::company_devices::automatic::review),
+        )
+        .route(
+            "/v1/onboarding/company/device/automatic-renewal/consent",
+            post(crate::auth::company_devices::automatic::consent)
+                .layer(axum::extract::DefaultBodyLimit::max(4096)),
+        )
+        .route(
             "/v1/onboarding/company/device/renewal/approve",
             post(crate::auth::company_devices::renewal::approve)
                 .layer(axum::extract::DefaultBodyLimit::max(16384)),

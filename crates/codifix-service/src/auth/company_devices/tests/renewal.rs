@@ -2,17 +2,20 @@
 use super::super::renewal as api;
 use super::*;
 
-struct RenewFixture {
-    f: Fixture,
-    owner: Owner,
-    enrollment: OnboardingDeviceStartResponse,
-    device: Uuid,
-    credential: String,
-    approval: CompanyDeviceApproveRequest,
-    token: Uuid,
+pub(super) struct RenewFixture {
+    pub(super) f: Fixture,
+    pub(super) owner: Owner,
+    pub(super) enrollment: OnboardingDeviceStartResponse,
+    pub(super) device: Uuid,
+    pub(super) credential: String,
+    pub(super) approval: CompanyDeviceApproveRequest,
+    pub(super) token: Uuid,
 }
 impl RenewFixture {
     async fn new() -> Option<Self> {
+        Self::with_until(Utc::now() - chrono::Duration::days(1)).await
+    }
+    pub(super) async fn with_until(until: DateTime<Utc>) -> Option<Self> {
         let mut f = fixture().await?;
         let owner = Owner::new(&f).await;
         configure(&mut f, &owner);
@@ -27,10 +30,9 @@ impl RenewFixture {
                 .fetch_one(&f.db.pool)
                 .await
                 .unwrap();
-        // Seed coherent historical expiry in this disposable isolated fixture.
-        // Production never bypasses retained history; this substitutes for a
-        // clock advanced beyond the original 30-day enrollment ceremony.
-        let until = Utc::now() - chrono::Duration::days(1);
+        // Construct a coherent initial historical lease in this disposable
+        // fixture before exercising consent/renewal. Production never rewrites
+        // retained history; short future leases can expire naturally in tests.
         let row = sqlx::query(
             "SELECT bindings_json FROM onboarding_company_device_intents WHERE request_id=$1",
         )
@@ -135,7 +137,7 @@ impl RenewFixture {
         .await
         .map(|r| r.0)
     }
-    async fn immutable_history(&self) -> serde_json::Value {
+    pub(super) async fn immutable_history(&self) -> serde_json::Value {
         let row=sqlx::query("SELECT jsonb_build_object('enrollment',(SELECT to_jsonb(r) FROM onboarding_device_requests r WHERE request_id=$1),'intent',(SELECT to_jsonb(i) FROM onboarding_company_device_intents i WHERE request_id=$1),'selections',(SELECT jsonb_agg(to_jsonb(s) ORDER BY area,owner_instance_id,project_id) FROM onboarding_company_device_selections s WHERE device_id=$2),'device',(SELECT to_jsonb(d) FROM onboarding_devices d WHERE id=$2),'token_identity',(SELECT jsonb_build_object('id',id,'principal_id',principal_id,'token_hash',encode(token_hash,'hex'),'revoked_at',revoked_at) FROM auth_service_tokens WHERE id=$3)) AS history")
             .bind(self.enrollment.request_id).bind(self.device).bind(self.token).fetch_one(&self.f.db.pool).await.unwrap();
         row.try_get("history").unwrap()
@@ -146,7 +148,7 @@ impl RenewFixture {
             .await
             .unwrap()
     }
-    async fn close(self) {
+    pub(super) async fn close(self) {
         self.owner.close().await;
         self.f.db.cleanup().await.unwrap();
     }

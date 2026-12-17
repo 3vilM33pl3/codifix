@@ -533,6 +533,28 @@ pub(crate) fn build_policy_table() -> matchit::Router<Vec<(Method, RoutePolicy)>
             )],
         ),
         (
+            "/v1/onboarding/company/device/automatic-renewal/review",
+            &[(
+                Method::GET,
+                RoutePolicy {
+                    permission: Permission::MemoryRead,
+                    scope: ProjectScope::HumanSession,
+                    semantic_read: false,
+                },
+            )],
+        ),
+        (
+            "/v1/onboarding/company/device/automatic-renewal/consent",
+            &[(
+                Method::POST,
+                RoutePolicy {
+                    permission: Permission::MemoryRead,
+                    scope: ProjectScope::HumanSession,
+                    semantic_read: false,
+                },
+            )],
+        ),
+        (
             "/v1/onboarding/company/device/renewal/approve",
             &[(
                 Method::POST,
