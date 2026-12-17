@@ -135,7 +135,10 @@ pub(super) async fn authorize(
     device: Uuid,
 ) -> Result<Vec<CompanyDeviceBinding>, ApiError> {
     let human_id = prepare(state, tx, consent).await?;
-    let row=sqlx::query("SELECT c.scope_sha256,c.scope_json FROM onboarding_company_device_automatic_heads h JOIN onboarding_company_device_automatic_consents c ON c.consent_id=h.consent_id WHERE h.device_id=$1 AND h.consent_id=$2 AND c.device_id=$1 AND c.human_id=$3 AND NOT EXISTS(SELECT 1 FROM onboarding_company_device_automatic_revocations r WHERE r.consent_id=c.consent_id) FOR SHARE OF h,c")
+    // The device fence serializes head/revocation changes, and consent history
+    // is immutable. Lock only the mutable head: locking c would unnecessarily
+    // require UPDATE on the append-only consent table for the runtime role.
+    let row=sqlx::query("SELECT c.scope_sha256,c.scope_json FROM onboarding_company_device_automatic_heads h JOIN onboarding_company_device_automatic_consents c ON c.consent_id=h.consent_id WHERE h.device_id=$1 AND h.consent_id=$2 AND c.device_id=$1 AND c.human_id=$3 AND NOT EXISTS(SELECT 1 FROM onboarding_company_device_automatic_revocations r WHERE r.consent_id=c.consent_id) FOR SHARE OF h")
         .bind(device).bind(consent).bind(human_id).fetch_optional(&mut **tx).await.map_err(ApiError::sql)?.ok_or_else(denied)?;
     let bindings = renewal::bindings(state, tx, device, human_id).await?;
     live(tx, &bindings).await?;

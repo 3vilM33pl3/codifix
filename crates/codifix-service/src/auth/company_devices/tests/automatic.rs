@@ -127,6 +127,71 @@ async fn opt_in_renews_only_in_window_and_preserves_exact_scope_and_history() {
 }
 
 #[tokio::test]
+async fn runtime_role_renews_without_update_on_immutable_consent_history() {
+    let Some(f) = RenewFixture::with_until(Utc::now() + chrono::Duration::days(1)).await else {
+        return;
+    };
+    let (consent, _) = enable(&f).await;
+    let role = format!("automatic_runtime_{}", Uuid::new_v4().simple());
+    let password = Uuid::new_v4().simple().to_string();
+    sqlx::raw_sql(&format!(
+        "CREATE ROLE {role} LOGIN PASSWORD '{password}';
+         GRANT USAGE ON SCHEMA public TO {role};
+         GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA public TO {role};
+         GRANT USAGE,SELECT ON ALL SEQUENCES IN SCHEMA public TO {role};
+         REVOKE ALL ON onboarding_company_device_automatic_consents,
+           onboarding_company_device_automatic_revocations,
+           onboarding_company_device_automatic_attempts FROM {role};
+         GRANT SELECT,INSERT ON onboarding_company_device_automatic_consents,
+           onboarding_company_device_automatic_revocations,
+           onboarding_company_device_automatic_attempts TO {role};
+         REVOKE DELETE ON onboarding_company_device_automatic_heads,
+           onboarding_company_device_automatic_checks FROM {role};
+         REVOKE INSERT,UPDATE,DELETE ON _sqlx_migrations FROM {role};"
+    ))
+    .execute(&f.f.db.pool)
+    .await
+    .unwrap();
+    let options =
+        f.f.db
+            .pool
+            .connect_options()
+            .as_ref()
+            .clone()
+            .username(&role)
+            .password(&password);
+    let runtime = sqlx::postgres::PgPoolOptions::new()
+        .max_connections(4)
+        .connect_with(options)
+        .await
+        .unwrap();
+    let can_update: bool = sqlx::query_scalar(
+        "SELECT has_table_privilege(current_user,'onboarding_company_device_automatic_consents','UPDATE')"
+    ).fetch_one(&runtime).await.unwrap();
+    assert!(!can_update);
+    let mut state = f.f.state.clone();
+    state.pool = Arc::new(tokio::sync::RwLock::new(Some(runtime.clone())));
+    api::tick(&state).await.unwrap();
+    assert_eq!(attempts(&f).await, 1);
+    assert_eq!(activations(&f).await, 1);
+    let current = review(&f).await;
+    assert!(current.last_error.is_none());
+    assert!(current.last_checked_at.is_some());
+    assert!(current.grant_until > Utc::now() + chrono::Duration::days(29));
+    // The same minimum privileges also permit an early scheduling-only check.
+    ready(&f, consent.consent_id.unwrap()).await;
+    api::tick(&state).await.unwrap();
+    assert_eq!(attempts(&f).await, 1);
+    assert!(review(&f).await.last_error.is_none());
+    runtime.close().await;
+    sqlx::raw_sql(&format!("DROP OWNED BY {role}; DROP ROLE {role};"))
+        .execute(&f.f.db.pool)
+        .await
+        .unwrap();
+    f.close().await;
+}
+
+#[tokio::test]
 async fn standing_consent_outlives_browser_session_but_never_disabled_human_or_revoked_device() {
     for mode in 0..4 {
         let Some(f) = RenewFixture::with_until(Utc::now() + chrono::Duration::days(1)).await else {
