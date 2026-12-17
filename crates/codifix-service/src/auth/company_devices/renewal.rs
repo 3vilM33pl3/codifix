@@ -542,21 +542,33 @@ impl Authority {
         row: &PgRow,
     ) -> Result<Vec<CompanyDeviceBinding>, ApiError> {
         let id: Uuid = row.try_get("renewal_id").map_err(ApiError::sql)?;
-        let automatic:Option<Uuid>=sqlx::query_scalar("SELECT consent_id FROM onboarding_company_device_automatic_attempts WHERE renewal_id=$1")
+        let automatic:Option<(Uuid,String)>=sqlx::query_as("SELECT consent_id,base_sha256 FROM onboarding_company_device_automatic_attempts WHERE renewal_id=$1")
             .bind(id).fetch_optional(&mut **tx).await.map_err(ApiError::sql)?;
-        if automatic != self.consent() {
+        if automatic.as_ref().map(|(consent, _)| *consent) != self.consent() {
             return Err(denied());
         }
         match self {
             Self::Browser(actor) => ensure_human(state, tx, actor, row).await,
             Self::StandingConsent(consent) => {
-                super::automatic::authorize(
+                let bindings = super::automatic::authorize(
                     state,
                     tx,
                     *consent,
                     row.try_get("device_id").map_err(ApiError::sql)?,
                 )
-                .await
+                .await?;
+                let activated:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM onboarding_company_device_renewal_activations WHERE renewal_id=$1)")
+                    .bind(id).fetch_one(&mut **tx).await.map_err(ApiError::sql)?;
+                // Allocation and intent freezing are separate transactions.
+                // A manual renewal between them must make this old attempt
+                // stale before it can issue owner effects or extend a new lease.
+                if !activated
+                    && automatic.as_ref().map(|(_, base)| base.as_str())
+                        != Some(binding_digest(&bindings)?.as_str())
+                {
+                    return Err(changed());
+                }
+                Ok(bindings)
             }
         }
     }

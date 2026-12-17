@@ -83,7 +83,7 @@ impl RenewFixture {
             token,
         })
     }
-    async fn challenge(&self) -> (OnboardingDeviceStartResponse, String) {
+    pub(super) async fn challenge(&self) -> (OnboardingDeviceStartResponse, String) {
         let poll = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
         let request = CompanyDeviceRenewalStartRequest {
             enrollment_request_id: self.enrollment.request_id,
@@ -120,12 +120,15 @@ impl RenewFixture {
         .await
         .map(|r| r.0)
     }
-    fn request(&self, challenge: &OnboardingDeviceStartResponse) -> CompanyDeviceApproveRequest {
+    pub(super) fn request(
+        &self,
+        challenge: &OnboardingDeviceStartResponse,
+    ) -> CompanyDeviceApproveRequest {
         let mut r = self.approval.clone();
         r.user_code = challenge.user_code.clone();
         r
     }
-    async fn approve(
+    pub(super) async fn approve(
         &self,
         request: CompanyDeviceApproveRequest,
     ) -> Result<OnboardingDevicePollResponse, ApiError> {

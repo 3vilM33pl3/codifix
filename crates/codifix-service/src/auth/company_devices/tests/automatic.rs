@@ -176,6 +176,52 @@ async fn standing_consent_outlives_browser_session_but_never_disabled_human_or_r
 }
 
 #[tokio::test]
+async fn manually_renewed_lease_invalidates_an_allocated_automatic_attempt_before_intent() {
+    let Some(f) = RenewFixture::with_until(Utc::now() + chrono::Duration::days(1)).await else {
+        return;
+    };
+    let (consent, _) = enable(&f).await;
+    let mut tx = f.f.db.pool.begin().await.unwrap();
+    let original = super::super::renewal::bindings(&f.f.state, &mut tx, f.device, f.f.human.id)
+        .await
+        .unwrap();
+    let base = super::super::renewal::binding_digest(&original).unwrap();
+    let request_projects = super::super::renewal::selections(&original).unwrap();
+    let id = Uuid::new_v4();
+    // Deterministically pause at the persisted allocation/intent boundary.
+    sqlx::query("INSERT INTO onboarding_company_device_renewals(renewal_id,enrollment_request_id,device_id,human_id,poll_hash,user_code,expires_at) VALUES($1,$2,$3,$4,$5,'STAL-E123',$6)")
+        .bind(id).bind(f.enrollment.request_id).bind(f.device).bind(f.f.human.id).bind(vec![71_u8;32]).bind(consent.grant_until).execute(&mut *tx).await.unwrap();
+    sqlx::query("INSERT INTO onboarding_company_device_automatic_attempts(consent_id,base_sha256,renewal_id) VALUES($1,$2,$3)")
+        .bind(consent.consent_id.unwrap()).bind(base).bind(id).execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    let (manual, _) = f.challenge().await;
+    f.approve(f.request(&manual)).await.unwrap();
+    let calls = f.owner.fake.seen.lock().unwrap().len();
+    let result = super::super::renewal::run_standing(
+        f.f.state.clone(),
+        consent.consent_id.unwrap(),
+        CompanyDeviceApproveRequest {
+            user_code: "STAL-E123".into(),
+            confirmed: true,
+            projects: request_projects,
+        },
+    )
+    .await;
+    assert_eq!(result.unwrap_err().status, StatusCode::CONFLICT);
+    assert_eq!(calls, f.owner.fake.seen.lock().unwrap().len());
+    assert_eq!(activations(&f).await, 1); // manual activation only.
+    let intent: Option<serde_json::Value> = sqlx::query_scalar(
+        "SELECT intent_json FROM onboarding_company_device_renewals WHERE renewal_id=$1",
+    )
+    .bind(id)
+    .fetch_one(&f.f.db.pool)
+    .await
+    .unwrap();
+    assert!(intent.is_none());
+    f.close().await;
+}
+
+#[tokio::test]
 async fn owner_outage_retries_exact_operations_beyond_manual_challenge_deadline() {
     let Some(f) = RenewFixture::with_until(Utc::now() + chrono::Duration::days(1)).await else {
         return;
