@@ -515,6 +515,8 @@ fn query_layout(area: Rect) -> std::rc::Rc<[Rect]> {
     ])
     .split(area)
 }
+// Keep each pane's distinct scroll, limit and page cells explicit at call sites.
+#[allow(clippy::too_many_arguments)]
 fn draw_query_text(
     frame: &mut ratatui::Frame<'_>,
     lines: Vec<Line<'static>>,
