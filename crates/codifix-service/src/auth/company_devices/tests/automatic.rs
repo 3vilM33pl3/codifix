@@ -170,7 +170,7 @@ async fn runtime_role_renews_without_update_on_immutable_consent_history() {
     ).fetch_one(&runtime).await.unwrap();
     assert!(!can_update);
     let mut state = f.f.state.clone();
-    state.pool = Arc::new(tokio::sync::RwLock::new(Some(runtime.clone())));
+    state.pool = Arc::new(std::sync::RwLock::new(Some(runtime.clone())));
     api::tick(&state).await.unwrap();
     assert_eq!(attempts(&f).await, 1);
     assert_eq!(activations(&f).await, 1);
