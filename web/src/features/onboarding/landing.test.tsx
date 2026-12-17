@@ -36,3 +36,15 @@ it.each(["company_renewal=unexpected&company_device=1", "company_renewal=1"])("d
   render(<App />); expect(screen.getByRole("alert")).toHaveTextContent("Choose the intended scope");
   expect(screen.queryByText("Review device renewal")).toBeNull();
 });
+it("opens automatic renewal before the workspace and sanitizes the sign-in return URL", async () => {
+  const device = "00000000-0000-4000-8000-000000000007";
+  window.history.replaceState({}, "", `/?company_device_auto_renewal=${device}&bearer=secret&device_code=ABCD-1234`);
+  render(<App />);
+  expect(await screen.findByRole("link", { name: "Sign in to review automatic renewal" })).toHaveAttribute("href", `/v1/auth/login?return_to=%2F%3Fcompany_device_auto_renewal%3D${device}`);
+  expect(useAppShell).not.toHaveBeenCalled(); expect(screen.queryByText("Review company device request")).toBeNull();
+});
+it.each(["company_device_auto_renewal=invalid", "company_device_auto_renewal=00000000-0000-0000-0000-000000000000", "company_device_auto_renewal=x&company_device_auto_renewal=y"])("rejects invalid automatic renewal link %s without fallback", marker => {
+  window.history.replaceState({}, "", `/?${marker}&device_code=ABCD-1234`); render(<App />);
+  expect(screen.getByRole("alert")).toHaveTextContent("Invalid existing device identity");
+  expect(screen.queryByText("Review device request")).toBeNull(); expect(useAppShell).not.toHaveBeenCalled();
+});
