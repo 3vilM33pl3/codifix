@@ -396,7 +396,7 @@ async fn standing_consent_http_requires_owning_browser_session_csrf_and_exact_sc
             .await
             .unwrap()
             .status(),
-        StatusCode::UNAUTHORIZED
+        StatusCode::FORBIDDEN
     );
     let cookie = format!("codifix_session={}; codifix_csrf={}", f.f.session, f.f.csrf);
     let reviewed: CompanyDeviceAutomaticRenewalReview = client

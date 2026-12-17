@@ -472,7 +472,10 @@ async fn check_one(state: &AppState, consent: Uuid) -> Result<(), ApiError> {
         projects: renewal::selections(&bindings)?,
     };
     tx.commit().await.map_err(ApiError::sql)?;
-    renewal::run_standing(state.clone(), consent, request).await?;
+    let Json(result) = renewal::run_standing(state.clone(), consent, request).await?;
+    if result.status != "approved" {
+        return Err(denied());
+    }
     let mut tx = state.pool()?.begin().await.map_err(ApiError::sql)?;
     prepare(state, &mut tx, consent).await?;
     renewal::fence(&mut tx, device).await?;
