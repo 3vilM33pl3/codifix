@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- Renew existing company-device access automatically seven days before expiry
+  after explicit, revocable owning-human consent. Renewal runs on the company
+  coordinator while the laptop is asleep and preserves device identity, exact
+  project permissions, local data and queued uploads.
+- Add manual same-device authentication renewal and preserve contribution
+  receipts and snapshot retries across equivalent renewed grants. Revoked or
+  expired access cannot be restored by automatic renewal.
+
 ## 3.1.0 - 2026-11-27
 
 - Add specialist coordination, private Network and Inbox workflows, and Linux

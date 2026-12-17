@@ -216,6 +216,37 @@ unavailable until a lease has already expired, use the manual `auth renew`
 browser ceremony above. Automatic renewal never revives expired or revoked
 authority.
 
+### Upgrading a separately owned company database
+
+Renewal adds migrations **0107–0108**. In `verify_only` deployments, the database
+owner applies migrations before restarting the upgraded company service. Retain
+the existing device credentials and project subscriptions. Automatic renewal
+remains off until the owning human explicitly enables it in the device page.
+
+If the service uses a separate runtime role, grant that role access to the new
+tables. Replace `codifix_app` below with the deployment's existing runtime role;
+run this as the schema owner after migration:
+
+```sql
+GRANT SELECT, INSERT, UPDATE ON
+  onboarding_company_device_renewals,
+  onboarding_company_device_renewal_outcomes,
+  onboarding_company_device_automatic_heads,
+  onboarding_company_device_automatic_checks TO codifix_app;
+GRANT SELECT, INSERT ON
+  onboarding_company_device_renewal_activations,
+  onboarding_company_device_automatic_consents,
+  onboarding_company_device_automatic_revocations,
+  onboarding_company_device_automatic_attempts TO codifix_app;
+```
+
+Keep immutable histories without UPDATE or DELETE privileges, and keep the
+runtime role unable to write `_sqlx_migrations`. The runtime also retains its
+existing authentication, project and protected audit permissions. Restart the
+service, enable renewal through the owning-human browser review, and verify that
+the page records a successful worker check and the next due time. If a lease has
+already expired, complete manual renewal first.
+
 ## OpenBao Pattern
 
 OpenBao distributes the secret but is not a runtime dependency of Codifix:
