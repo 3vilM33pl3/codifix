@@ -191,6 +191,31 @@ require a separate reviewed workflow; renewal does not grant additional access.
 An approval receipt does not itself mean synchronization has completed. Verify
 both synchronization progress and owner acceptance receipts for queued uploads.
 
+## Automatic Company Device Renewal
+
+The company device page can enable automatic renewal for an existing approved
+device. Sign in as the human who owns that device, review its exact projects and
+existing offline and upload permissions, then explicitly enable automatic
+renewal. The consent continues until you turn it off or access is no longer
+eligible. It does not add projects, upload permissions, or model disclosure.
+
+The company coordinator checks the standing consent and renews each 30-day lease
+seven days before expiry. This runs on the coordinator, including while the
+laptop is asleep, and retains the same device, credential, subscriptions, and
+queued upload identities. Each attempt checks current owner permissions and
+pinned trust again. Failed attempts are recorded and retried with bounded delay;
+restart resumes retained work rather than inventing new authority.
+
+The device page shows the lease expiry, next renewal time, last check, and any
+renewal failure. You can turn automatic renewal off from the same page even when
+the device is no longer eligible. Revoking the device or credential, disabling
+the owning account, or changing the reviewed scope prevents renewal.
+
+Automatic renewal extends a still-valid lease. If the coordinator remains
+unavailable until a lease has already expired, use the manual `auth renew`
+browser ceremony above. Automatic renewal never revives expired or revoked
+authority.
+
 ## OpenBao Pattern
 
 OpenBao distributes the secret but is not a runtime dependency of Codifix:

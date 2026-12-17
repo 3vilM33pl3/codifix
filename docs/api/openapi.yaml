@@ -454,6 +454,64 @@ paths:
         '403': { description: Not the exact independently enrolled child, or definitive owner401/403/404/410 denial. Native callers must latch this denial before later offline calls. }
         '409': { description: Current reviewed scope, destination, registry or pinned trust changed, including owner policy409. Native callers must latch the changed binding. }
         '503': { description: Current selected owner authority unavailable; no receipt returned. }
+  /v1/onboarding/company/device/automatic-renewal/review:
+    get:
+      operationId: reviewCompanyDeviceAutomaticRenewal
+      x-stability: internal
+      summary: Review automatic renewal for one existing company device
+      description: |
+        Fresh owning HumanOidc browser session only. Return the current device, exact
+        reviewed project scope and pinned bootstrap eligibility, current lease expiry,
+        consent identity, next due time and bounded worker status. No-store. Current
+        owner authority is checked before offering enablement. The owning human can
+        still inspect and disable an existing consent when the lease is expired or
+        other eligibility has been lost; unavailable project details are not returned.
+        This read does not enable consent or extend a grant.
+      parameters:
+        - { name: device_id, in: query, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Current automatic renewal review and eligibility for the owning human.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CompanyDeviceAutomaticRenewalReview' }
+        '401': { description: Human browser session expired or revoked. }
+        '403': { description: Not the owning human or the service cannot manage renewal. }
+        '404': { description: Existing company device not found. }
+        '503': { description: Required storage or current owner review unavailable. }
+  /v1/onboarding/company/device/automatic-renewal/consent:
+    post:
+      operationId: updateCompanyDeviceAutomaticRenewalConsent
+      x-stability: internal
+      summary: Explicitly enable or revoke standing renewal consent for the exact existing device scope
+      description: |
+        Fresh owning HumanOidc browser session with Origin and CSRF. Explicit confirmed
+        enablement binds the current exact device, human, credential identity, owner
+        registry, project manifests, bootstrap and offline/upload consent. The reviewed
+        scope digest and expected latest consent UUID fence stale or concurrent decisions.
+        No device replacement, scope change, credential rotation or model disclosure.
+        Standing consent authorizes the coordinator to issue successive 30-day leases
+        seven days before expiry, until consent is revoked or authority becomes ineligible.
+        Every automatic attempt rechecks current human/device/token validity and every
+        owner's authorization and pinned trust before atomic activation. Already expired
+        credentials are never restored automatically. Disablement needs no owner network
+        call and remains possible after eligibility is lost. Historical decisions and
+        attempted owner effects are retained; no-store sanitized response.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CompanyDeviceAutomaticRenewalConsentRequest' }
+      responses:
+        '200':
+          description: Updated consent and current automatic renewal status.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CompanyDeviceAutomaticRenewalReview' }
+        '401': { description: Human browser session expired or revoked. }
+        '403': { description: Owning human, confirmation, Origin, CSRF or current enablement authority invalid. }
+        '409': { description: Reviewed scope or expected consent changed; review again. }
+        '503': { description: Required current owner confirmation or storage unavailable; consent outcome unconfirmed. }
   /v1/onboarding/company/device/renewal/start:
     post:
       operationId: startCompanyDeviceRenewal
@@ -4377,6 +4435,37 @@ components:
       properties:
         schema_version: { type: integer, const: 1 }
         agents: { type: array, maxItems: 64, items: { $ref: '#/components/schemas/CompanyAgentReceipt' } }
+    CompanyDeviceAutomaticRenewalConsentRequest:
+      type: object
+      additionalProperties: false
+      required: [device_id, scope_sha256, enabled, confirmed, expected_consent_id]
+      properties:
+        device_id: { type: string, format: uuid }
+        scope_sha256: { type: string, pattern: '^[0-9a-f]{64}$' }
+        enabled: { type: boolean }
+        confirmed: { type: boolean, const: true }
+        expected_consent_id: { type: [string, 'null'], format: uuid }
+    CompanyDeviceAutomaticRenewalReview:
+      type: object
+      additionalProperties: false
+      required: [device_id, name, company_id, scope_sha256, projects, grant_until, enabled, consent_id, next_due, last_checked_at, last_error, eligible, observed_at]
+      properties:
+        device_id: { type: string, format: uuid }
+        name: { type: string }
+        company_id: { type: string, format: uuid }
+        scope_sha256: { type: string, pattern: '^[0-9a-f]{64}$' }
+        projects:
+          type: array
+          maxItems: 32
+          items: { $ref: '#/components/schemas/OwnerDeviceCatalogProject' }
+        grant_until: { type: string, format: date-time }
+        enabled: { type: boolean }
+        consent_id: { type: [string, 'null'], format: uuid }
+        next_due: { type: [string, 'null'], format: date-time }
+        last_checked_at: { type: [string, 'null'], format: date-time }
+        last_error: { type: [string, 'null'] }
+        eligible: { type: boolean }
+        observed_at: { type: string, format: date-time }
     CompanyDeviceRenewalStartRequest:
       type: object
       additionalProperties: false
