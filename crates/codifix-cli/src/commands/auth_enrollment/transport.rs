@@ -23,6 +23,47 @@ pub(super) struct AvailableProjects {
 }
 
 impl CompanyClient {
+    pub(super) async fn renewal_start(
+        &self,
+        enrollment: &Enrollment,
+        request: &codifix_record::CompanyDeviceRenewalStartRequest,
+    ) -> Result<OnboardingDeviceStartResponse> {
+        let response = self
+            .client
+            .post(
+                self.origin
+                    .endpoint("/v1/onboarding/company/device/renewal/start"),
+            )
+            .bearer_auth(&enrollment.credential)
+            .json(request)
+            .send()
+            .await
+            .map_err(|_| {
+                anyhow::anyhow!(
+                    "renewal start unconfirmed; repeat auth renew to resume the saved challenge"
+                )
+            })?;
+        read_metadata(response).await
+    }
+
+    pub(super) async fn renewal_poll(
+        &self,
+        request: &OnboardingDevicePollRequest,
+    ) -> Result<OnboardingDevicePollResponse> {
+        let response = self
+            .client
+            .post(
+                self.origin
+                    .endpoint("/v1/onboarding/company/device/renewal/poll"),
+            )
+            .json(request)
+            .send()
+            .await
+            .map_err(|_| {
+                anyhow::anyhow!("renewal poll unconfirmed; saved enrollment and challenge retained")
+            })?;
+        read_metadata(response).await
+    }
     #[cfg(feature = "project-sync")]
     pub(super) async fn subscription(
         &self,

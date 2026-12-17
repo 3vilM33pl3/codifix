@@ -454,6 +454,111 @@ paths:
         '403': { description: Not the exact independently enrolled child, or definitive owner401/403/404/410 denial. Native callers must latch this denial before later offline calls. }
         '409': { description: Current reviewed scope, destination, registry or pinned trust changed, including owner policy409. Native callers must latch the changed binding. }
         '503': { description: Current selected owner authority unavailable; no receipt returned. }
+  /v1/onboarding/company/device/renewal/start:
+    post:
+      operationId: startCompanyDeviceRenewal
+      x-stability: internal
+      summary: Start a fresh approval challenge for the existing company device
+      description: |
+        Prove possession of the existing exact device bearer, including an expired bearer,
+        without granting ordinary API access. Reject revoked devices or tokens and disabled
+        humans or machine principals. Bind a new renewal UUID and independent polling-secret
+        digest to the original enrollment request and device. Exact replay retains its public
+        code and expiry. No credential rotation, identity replacement or local cache changes.
+        A challenge is not renewed authority; fresh owning-human approval is required.
+        Responses and errors are sanitized and no-store.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CompanyDeviceRenewalStartRequest' }
+      responses:
+        '200':
+          description: Exact renewal challenge; request_id is the renewal UUID and the URL explicitly selects company renewal.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OnboardingDeviceStartResponse' }
+        '403': { description: Existing possession proof invalid, or original device, token, human, machine or company binding no longer eligible. }
+        '409': { description: Renewal identity or immutable challenge input changed. }
+        '429': { description: Bounded start capacity reached. }
+  /v1/onboarding/company/device/renewal/poll:
+    post:
+      operationId: pollCompanyDeviceRenewal
+      x-stability: internal
+      summary: Inspect a saved renewal using its independent polling secret
+      description: Prove the exact saved renewal polling secret, not the public code. Two-second polling interval. Approved receipts retain the original device and machine principal. No raw credential is returned and original enrollment records remain intact. No-store.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/OnboardingDevicePollRequest' }
+      responses:
+        '200':
+          description: Pending, expired or denied renewal, or the exact approved original device and Reader grants.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OnboardingDevicePollResponse' }
+        '403': { description: Poll proof invalid or current device eligibility denied. }
+        '429': { description: Poll timing limit reached. }
+  /v1/onboarding/company/device/renewal/review:
+    get:
+      operationId: reviewCompanyDeviceRenewal
+      x-stability: internal
+      summary: Review only the existing device's original project scopes
+      description: |
+        Fresh writable owning HumanOidc browser session only. Review the exact original
+        project set, manifests and upload consent against current owner permissions. The
+        request_id is the renewal UUID. curated_contributions_allowed is original immutable
+        consent; curated_contributions_available is current owner permission. No added or
+        removed scopes, changed manifests or changed pinned subscription trust are accepted.
+        No-store.
+      parameters:
+        - { name: code, in: query, required: true, schema: { type: string, pattern: '^[A-Z0-9]{4}-[A-Z0-9]{4}$' } }
+      responses:
+        '200':
+          description: Existing device identity and exact eligible original scope.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CompanyDeviceReview' }
+        '401': { description: Human browser session expired or revoked. }
+        '403': { description: Not the owning human, or current device or owner permission denied. }
+        '409': { description: Original manifest, identity, registry or trust changed. }
+        '410': { description: Renewal challenge expired. }
+        '503': { description: Current owner metadata unavailable; no partial authority asserted. }
+  /v1/onboarding/company/device/renewal/approve:
+    post:
+      operationId: approveCompanyDeviceRenewal
+      x-stability: internal
+      summary: Renew time-limited grants without replacing device or subscription identity
+      description: |
+        Fresh owning HumanOidc browser session with Origin and CSRF. Require explicit
+        confirmation of the complete original project set and exact original upload consent,
+        manifest revisions and digests. Journal stable new owner operation IDs before any
+        external effect; obtain fresh owner approvals for at most 30 days and require the
+        resulting subscription bootstrap to equal the original pinned bootstrap. Recheck
+        current human/session/device/token/registry and all owner authority before activating
+        the renewal transaction. Preserve original approvals, receipts and enrollment history.
+        Keep credential, device, machine principal, subscription IDs and queued contribution
+        identities unchanged. Revoked or disabled authority is never revived. Partial or lost
+        confirmation remains uncertain and requires retrying the identical request bytes.
+        No-store.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CompanyDeviceApproveRequest' }
+      responses:
+        '200':
+          description: Exact original device and machine principal with renewed Reader grants.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OnboardingDevicePollResponse' }
+        '401': { description: Human browser session expired or revoked. }
+        '403': { description: Current owning human, device or exact owner authority denied. }
+        '409': { description: Changed original scope, upload consent, manifest, registry, trust or frozen request. }
+        '410': { description: Renewal challenge expired; no activation. }
+        '503': { description: Owner confirmation uncertain; retry only the exact same approval. }
   /v1/onboarding/company/device/review:
     get:
       operationId: reviewCompanyDeviceEnrollment
@@ -4272,6 +4377,15 @@ components:
       properties:
         schema_version: { type: integer, const: 1 }
         agents: { type: array, maxItems: 64, items: { $ref: '#/components/schemas/CompanyAgentReceipt' } }
+    CompanyDeviceRenewalStartRequest:
+      type: object
+      additionalProperties: false
+      required: [enrollment_request_id, renewal_id, device_id, poll_sha256]
+      properties:
+        enrollment_request_id: { type: string, format: uuid }
+        renewal_id: { type: string, format: uuid }
+        device_id: { type: string, format: uuid }
+        poll_sha256: { type: string, pattern: '^[a-f0-9]{64}$' }
     CompanyDeviceReview:
       type: object
       additionalProperties: false
@@ -4298,6 +4412,7 @@ components:
         manifest_revision: { type: integer, minimum: 1 }
         manifest_sha256: { type: string, pattern: '^[a-f0-9]{64}$' }
         offline_confirmed: { type: boolean, const: true }
+        contribution_confirmed: { type: boolean, default: false }
     CompanyDeviceApproveRequest:
       type: object
       additionalProperties: false
@@ -4332,6 +4447,7 @@ components:
       properties:
         project: { $ref: '#/components/schemas/OnboardingDeviceReviewProject' }
         manifest_sha256: { type: string, pattern: '^[a-f0-9]{64}$' }
+        curated_contributions_available: { type: boolean, default: false }
     OwnerDeviceCatalogResponse:
       type: object
       additionalProperties: false
@@ -4819,6 +4935,7 @@ components:
         manifest: { $ref: '#/components/schemas/OnboardingProject' }
         allowed_roles: { type: array, maxItems: 2, items: { type: string, enum: [reader, writer] } }
         offline_available: { type: boolean, description: False for Trust or absent current export/offline permission. Metadata only. }
+        curated_contributions_allowed: { type: boolean, default: false, description: Existing immutable device upload consent; current owner permission remains separate. }
     OnboardingCurrentProjects:
       type: object
       required: [schema_version, projects]

@@ -14,7 +14,7 @@ export interface DeviceReview {
   platform: string;
   credential_sha256: string;
   expires_at: string;
-  projects: { manifest: OnboardingManifest; allowed_roles: DeviceProjectRole[]; offline_available: boolean }[];
+  projects: { manifest: OnboardingManifest; allowed_roles: DeviceProjectRole[]; offline_available: boolean; curated_contributions_allowed?: boolean }[];
 }
 export interface DeviceApprovalReceipt {
   status: "pending" | "approved" | "denied" | "expired";

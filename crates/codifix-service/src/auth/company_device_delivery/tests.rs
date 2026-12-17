@@ -72,6 +72,70 @@ async fn call(
 }
 
 #[tokio::test]
+async fn same_device_new_approval_extends_time_with_identical_public_subscription() {
+    let Some(mut f) = super::super::scoped_delivery::tests::DeliveryFixture::new(219).await else {
+        return;
+    };
+    let (actor, mut base) = setup(&mut f.base).await;
+    f.base
+        .state
+        .config
+        .auth
+        .company_onboarding
+        .as_mut()
+        .unwrap()
+        .company_id = base.company_id;
+    f.share().await;
+    base.curated_contributions_allowed = true;
+    let original = call(&f.base, &actor, &base).await.unwrap();
+    let Json(first) = subscription(
+        State(f.base.state.clone()),
+        Extension(actor.clone()),
+        Json(OwnerDeviceSubscriptionRequest {
+            approval_id: base.operation_id,
+        }),
+    )
+    .await
+    .unwrap();
+    let mut renewed = base.clone();
+    renewed.operation_id = Uuid::new_v4();
+    renewed.expires_at = chrono::Utc::now() + chrono::Duration::days(2);
+    let receipt = call(&f.base, &actor, &renewed).await.unwrap();
+    assert_eq!(receipt.request.device_id, original.request.device_id);
+    assert_eq!(
+        receipt.request.device_request_id,
+        original.request.device_request_id
+    );
+    assert_eq!(
+        receipt.request.credential_sha256,
+        original.request.credential_sha256
+    );
+    assert!(receipt.request.expires_at > original.request.expires_at);
+    let Json(second) = subscription(
+        State(f.base.state.clone()),
+        Extension(actor.clone()),
+        Json(OwnerDeviceSubscriptionRequest {
+            approval_id: renewed.operation_id,
+        }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        serde_json::to_value(&first).unwrap(),
+        serde_json::to_value(&second).unwrap()
+    );
+    let history:Vec<SqlJson<OwnerDeviceApprovalReceipt>>=sqlx::query_scalar("SELECT receipt_json FROM onboarding_delegated_device_approvals WHERE device_id=$1 ORDER BY committed_at")
+        .bind(base.device_id).fetch_all(&f.base.db.pool).await.unwrap();
+    assert_eq!(history.len(), 2);
+    assert!(history.iter().any(|r| r.0 == original));
+    assert!(history.iter().any(|r| r.0 == receipt));
+    assert_eq!(call(&f.base, &actor, &base).await.unwrap(), original);
+    assert_eq!(call(&f.base, &actor, &renewed).await.unwrap(), receipt);
+    assert!(sqlx::query("UPDATE onboarding_delegated_device_approvals SET receipt_json=receipt_json WHERE operation_id=$1").bind(base.operation_id).execute(&f.base.db.pool).await.is_err());
+    f.close().await;
+}
+
+#[tokio::test]
 async fn external_approval_replays_without_creating_local_identity_or_device() {
     let Some(mut f) = fixture().await else { return };
     let (actor, request) = setup(&mut f).await;

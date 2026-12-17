@@ -12,8 +12,8 @@ pub(crate) struct Fixture {
     pub(crate) project: Uuid,
     other: Uuid,
     pub(crate) membership: Uuid,
-    session: String,
-    csrf: String,
+    pub(crate) session: String,
+    pub(crate) csrf: String,
 }
 pub(crate) async fn fixture() -> Option<Fixture> {
     let db = IsolatedDatabase::new().await?;

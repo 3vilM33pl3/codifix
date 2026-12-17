@@ -90,7 +90,7 @@ fn digest(value: &str) -> Result<Vec<u8>, ApiError> {
 fn fingerprint(value: &[u8]) -> String {
     value.iter().map(|byte| format!("{byte:02x}")).collect()
 }
-fn limit_start(peer: IpAddr) -> Result<(), ApiError> {
+pub(super) fn limit_start(peer: IpAddr) -> Result<(), ApiError> {
     static RATES: OnceLock<Mutex<BTreeMap<IpAddr, VecDeque<Instant>>>> = OnceLock::new();
     let mut rates = RATES
         .get_or_init(Mutex::default)

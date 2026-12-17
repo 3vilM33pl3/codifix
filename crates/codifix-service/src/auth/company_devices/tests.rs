@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 use super::*;
+mod renewal;
 use crate::auth::device::tests::{Fixture, fixture};
 use axum::{Router, extract::ConnectInfo, http::HeaderMap, routing::post};
 use codifix_federation::{

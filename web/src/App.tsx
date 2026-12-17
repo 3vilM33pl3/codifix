@@ -37,7 +37,8 @@ export default function App() {
   const [agentLink] = useState(() => consumeAgentRequestLink(window.location, window.history));
   const query = new URLSearchParams(window.location.search);
   const deviceCode = query.get("device_code");
-  const mode = query.has("company_device") ? query.get("company_device") === "1" ? "company" : "invalid" : "local";
+  const renewal = query.has("company_renewal");
+  const mode = renewal ? query.get("company_renewal") === "1" && query.get("company_device") === "1" ? "renewal" : "invalid" : query.has("company_device") ? query.get("company_device") === "1" ? "company" : "invalid" : "local";
   if (deviceCode === null && query.get("inbox") === "1") return <InboxPage conversationId={query.get("conversation")} />;
   return deviceCode === null ? <MemoryApp agentLink={agentLink} /> : <DeviceApprovalPage initialCode={deviceCode} initialMode={mode} />;
 }

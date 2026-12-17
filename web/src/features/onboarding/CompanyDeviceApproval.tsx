@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { approveCompanyDevice, authLoginUrl, companyDeviceReview, getAuthMe } from "../../api";
+import { approveCompanyDevice, approveCompanyDeviceRenewal, authLoginUrl, companyDeviceReview, companyDeviceRenewalReview, getAuthMe } from "../../api";
 import type { AuthMeResponse } from "../../types";
 import type { OnboardingManifest } from "../access/types";
 import type { CompanyDeviceApprovalRequest, CompanyDeviceReview } from "./types";
@@ -30,7 +30,7 @@ function validReview(r: CompanyDeviceReview, code: string): boolean {
   catch { return false; }
 }
 
-export function CompanyDeviceApproval({ initialCode, onLock }: { initialCode: string; onLock: (locked: boolean) => void }) {
+export function CompanyDeviceApproval({ initialCode, onLock, renewal = false }: { initialCode: string; onLock: (locked: boolean) => void; renewal?: boolean }) {
   const [code, setCode] = useState(CODE.test(initialCode.toUpperCase()) ? initialCode.toUpperCase() : "");
   const [auth, setAuth] = useState<AuthMeResponse | null>(null);
   const [review, setReview] = useState<CompanyDeviceReview | null>(null);
@@ -72,9 +72,11 @@ export function CompanyDeviceApproval({ initialCode, onLock }: { initialCode: st
     const controller = new AbortController(); request.current = controller; const version = generation.current;
     try {
       const a = await currentHuman(); if (controller.signal.aborted || version !== generation.current) return;
-      const value = await companyDeviceReview(code, controller.signal);
+      const value = await (renewal ? companyDeviceRenewalReview : companyDeviceReview)(code, controller.signal);
       if (controller.signal.aborted || version !== generation.current) return;
-      if (!validReview(value, code)) throw new Error("Company review identity, composite scope, reader role or manifest digest invalid. No access selected.");
+      if (!validReview(value, code) || (renewal && (!value.projects.length || value.projects.some(p =>
+        (p.project.curated_contributions_allowed !== undefined && typeof p.project.curated_contributions_allowed !== "boolean")
+        || (p.project.curated_contributions_allowed && !p.curated_contributions_available))))) throw new Error("Company review identity, composite scope, reader role or manifest digest invalid. No access selected.");
       setReview(value); setIdentity(a.principal.id); setNow(Date.now());
     } catch (e) { if (!controller.signal.aborted && version === generation.current) setError(e instanceof Error ? e.message : "Company review unavailable."); }
     finally { if (!controller.signal.aborted && version === generation.current) setLoading(false); }
@@ -87,6 +89,9 @@ export function CompanyDeviceApproval({ initialCode, onLock }: { initialCode: st
       if (!selection[key(m)]) continue;
       if (m.area === "trust" || !m.offline_allowed || !p.project.offline_available) return;
       projects.push({ area: m.area, owner_instance_id: m.owner_instance_id, project_id: m.project_id, manifest_revision: m.revision, manifest_sha256: p.manifest_sha256, offline_confirmed: true, ...(p.curated_contributions_available && contributions[key(m)] ? { contribution_confirmed: true } : {}) });
+    }
+    if (renewal && (projects.length !== review.projects.length || !projects.length || review.projects.some(p => Boolean(p.project.curated_contributions_allowed) !== Boolean(contributions[key(p.project.manifest)])))) {
+      setError("Renewal requires confirming every existing project and its existing upload permission. Access changes require a separate review."); return;
     }
     if (projects.length > 32) { setError("Select at most 32 exact owner projects for one device request."); return; }
     if (projects.length) { setConfirmation({ user_code: code, confirmed: true, projects }); setConfirmed(false); setError(""); }
@@ -102,7 +107,7 @@ export function CompanyDeviceApproval({ initialCode, onLock }: { initialCode: st
         throw new Error("Human identity changed after review. No approval submitted as the new human; keep this request ID and return as the reviewing human or start a separate request deliberately.");
       }
       setAttempted(true);
-      const receipt = await approveCompanyDevice(confirmation, controller.signal);
+      const receipt = await (renewal ? approveCompanyDeviceRenewal : approveCompanyDevice)(confirmation, controller.signal);
       if (controller.signal.aborted || version !== generation.current) return;
       if (receipt.status === "pending") { setMessage("Approval pending/unconfirmed. Keep this exact selection and request ID; retry only these same bytes. Do not start a replacement approval automatically."); return; }
       if (receipt.status === "denied" || receipt.status === "expired") throw new Error(`Company device request ${receipt.status}. No active approval is confirmed.`);
@@ -117,13 +122,13 @@ export function CompanyDeviceApproval({ initialCode, onLock }: { initialCode: st
     } catch (e) { if (!controller.signal.aborted && version === generation.current) setError(e instanceof Error ? e.message : "Company approval unconfirmed; keep the exact request."); }
     finally { if (!controller.signal.aborted && version === generation.current) { setBusy(false); setConfirmed(false); } }
   }
-  return <div className="app-shell"><header className="topbar"><h1>Codifix company device approval</h1></header><main className="panel-stack">
+  return <div className="app-shell"><header className="topbar"><h1>{renewal ? "Renew existing company device" : "Codifix company device approval"}</h1></header><main className="panel-stack">
     <section className="panel"><h2>Company project access</h2>
-      <p>Select projects for offline knowledge and optionally permit this device to upload locally curated changes. Corrections remain subject to the owning project's review.</p>
-      {auth && human(auth) ? <p>Approving as {auth.principal.display_name}.</p> : <><p>Company approval requires an OIDC human browser session, never local-owner or service credentials.</p><a href={authLoginUrl(`/?device_code=${CODE.test(code) ? encodeURIComponent(code) : ""}&company_device=1`)}>Sign in to review this device</a></>}
+      {renewal ? <p>Renew the same device and its existing project access for 30 days. Device identity, local data and queued uploads are preserved. Confirm every existing project and upload permission below.</p> : <p>Select projects for offline knowledge and optionally permit this device to upload locally curated changes. Corrections remain subject to the owning project's review.</p>}
+      {auth && human(auth) ? <p>Approving as {auth.principal.display_name}.</p> : <><p>Company approval requires an OIDC human browser session, never local-owner or service credentials.</p><a href={authLoginUrl(`/?device_code=${CODE.test(code) ? encodeURIComponent(code) : ""}&company_device=1${renewal ? "&company_renewal=1" : ""}`)}>Sign in to review this device</a></>}
       {auth?.read_only ? <p>This service is read-only. Company approval is disabled.</p> : null}
       <label>User code<input autoComplete="off" maxLength={9} value={code} disabled={busy || Boolean(confirmation)} onChange={e => { cancelReview(); setCode(e.target.value.toUpperCase()); }} /></label>
-      <button disabled={!allowed || !CODE.test(code) || busy || loading || Boolean(confirmation)} onClick={() => void load()}>Review company device request</button>
+      <button disabled={!allowed || !CODE.test(code) || busy || loading || Boolean(confirmation)} onClick={() => void load()}>{renewal ? "Review device renewal" : "Review company device request"}</button>
       {loading ? <button onClick={cancelReview}>Cancel review</button> : null}
     </section>
     {error ? <p className="panel" role="alert">{error}</p> : null}{message ? <p role="status">{message}</p> : null}
@@ -143,24 +148,24 @@ export function CompanyDeviceApproval({ initialCode, onLock }: { initialCode: st
             <p>{m.area} · project {m.project_id} · owner {m.owner_instance_id} · revision {m.revision} · reader only · manifest SHA-256 {p.manifest_sha256}</p>
             <p>Repository (text only): {m.repository_url}; branch {m.default_branch}; reviewed by {m.reviewed_by} at {m.reviewed_at}.</p>
             <p>{m.area === "trust" ? "Trust — remote-only; no offline copy" : selectable ? "Offline policy permits a retained read-only copy." : "Offline copy unavailable; cannot select."}</p>
-            {selectable && p.curated_contributions_available ? <label><input type="checkbox" aria-label={`Allow curated uploads for ${m.project_id}`} checked={Boolean(contributions[id])} disabled={disabled || Boolean(confirmation) || !selection[id]} onChange={e => setContributions(current => ({ ...current, [id]: e.target.checked }))} />Allow this device to synchronize locally curated changes. Raw captures and sessions stay local.</label> : null}
+            {selectable && p.curated_contributions_available && (!renewal || p.project.curated_contributions_allowed) ? <label><input type="checkbox" aria-label={`Allow curated uploads for ${m.project_id}`} checked={Boolean(contributions[id])} disabled={disabled || Boolean(confirmation) || !selection[id]} onChange={e => setContributions(current => ({ ...current, [id]: e.target.checked }))} />Allow this device to synchronize locally curated changes. Raw captures and sessions stay local.</label> : null}
             <h3>Reviewed pinned tools</h3>{m.tools.length ? <ul>{m.tools.map((t, i) => <li key={i}>{t.name} · {t.version} · {t.url} · SHA-256 {t.sha256}</li>)}</ul> : <p>No reviewed tools.</p>}
             <h3>Reviewed model destinations</h3>{m.destinations.length ? <ul>{m.destinations.map((d, i) => <li key={i}>{d.name} · provider {d.provider_id} · destination {d.destination_id}</li>)}</ul> : <p>No reviewed destinations.</p>}
           </article>;
         })}
         <button disabled={disabled || Boolean(confirmation) || !Object.values(selection).some(Boolean)} onClick={prepare}>Review selected company access</button>
       </section>
-      {confirmation ? <section className="panel" aria-label="Exact company device approval"><h2>Confirm exact retained copy</h2>
+      {confirmation ? <section className="panel" aria-label="Exact company device approval"><h2>{renewal ? "Confirm existing device renewal" : "Confirm exact retained copy"}</h2>
         <p>Company {review.company_id}; device {review.device_id}; request {review.request_id}; credential SHA-256 {review.credential_sha256}; expires {review.expires_at}.</p>
         <pre>{JSON.stringify(confirmation, null, 2)}</pre>
         <p>Selected projects retain an offline copy. Projects marked contribution_confirmed also permit curated uploads under current project permissions. Revocation stops future synchronization.</p>
         <label><input type="checkbox" checked={confirmed} disabled={disabled} onChange={e => setConfirmed(e.target.checked)} />I verified the device fingerprint, exact owner/project revisions and digests, and permit retained offline copies.</label>
-        <button disabled={disabled || !confirmed} onClick={() => void approve()}>{attempted ? "Retry exact company approval" : "Approve selected company access"}</button>
+        <button disabled={disabled || !confirmed} onClick={() => void approve()}>{attempted ? "Retry exact company approval" : renewal ? "Renew existing device access" : "Approve selected company access"}</button>
         <button disabled={busy || attempted} onClick={() => { setConfirmation(null); setConfirmed(false); }}>Change company selection</button>
         {attempted ? <p>Outcome may already be committed. The request and selected bytes remain frozen; no automatic refresh or replacement grant is attempted.</p> : null}
       </section> : null}
     </> : null}
-    {approved ? <section role="status" className="panel"><h2>Company device approval recorded</h2><p>Return to the requesting device to continue. This receipt is not installation, current owner authority or completed synchronization.</p></section> : null}
+    {approved ? <section role="status" className="panel"><h2>{renewal ? "Company device renewal recorded" : "Company device approval recorded"}</h2><p>Return to the requesting device to continue. This receipt is not installation, current owner authority or completed synchronization.</p></section> : null}
     <a href="/">Return to Codifix</a>
   </main></div>;
 }

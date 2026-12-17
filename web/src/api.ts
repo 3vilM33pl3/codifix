@@ -478,6 +478,14 @@ export async function approveCompanyDevice(request: import("./features/onboardin
   return companyDeviceRequest("/v1/onboarding/company/device/approve", signal, request);
 }
 
+export async function companyDeviceRenewalReview(code: string, signal?: AbortSignal): Promise<import("./features/onboarding/types").CompanyDeviceReview> {
+  if (!/^[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(code)) throw new Error("Invalid public device user code.");
+  return companyDeviceRequest(`/v1/onboarding/company/device/renewal/review?${new URLSearchParams({ code })}`, signal);
+}
+export async function approveCompanyDeviceRenewal(request: import("./features/onboarding/types").CompanyDeviceApprovalRequest, signal?: AbortSignal): Promise<import("./features/onboarding/types").DeviceApprovalReceipt> {
+  return companyDeviceRequest("/v1/onboarding/company/device/renewal/approve", signal, request);
+}
+
 export class CompanyAgentRequestError extends Error {
   constructor(message: string, readonly retryable: boolean) { super(message); }
 }

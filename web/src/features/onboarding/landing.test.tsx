@@ -24,3 +24,15 @@ it("invalid company marker requires an explicit choice instead of downgrade", as
   render(<App />); expect(screen.getByRole("alert")).toHaveTextContent("Choose the intended scope");
   expect(screen.queryByText("Review device request")).toBeNull(); expect(screen.queryByText("Review company device request")).toBeNull();
 });
+it("retains renewal through sign-in and excludes unrelated secret parameters", async () => {
+  window.history.replaceState({}, "", "/?device_code=ABCD-1234&company_device=1&company_renewal=1&poll_secret=secret&bearer=secret");
+  render(<App />);
+  expect(await screen.findByRole("link", { name: "Sign in to review this device" })).toHaveAttribute("href", "/v1/auth/login?return_to=%2F%3Fdevice_code%3DABCD-1234%26company_device%3D1%26company_renewal%3D1");
+  expect(screen.getByRole("heading", { name: "Renew existing company device" })).toBeInTheDocument();
+  expect(screen.getByLabelText("Enrollment scope")).toBeDisabled(); expect(useAppShell).not.toHaveBeenCalled();
+});
+it.each(["company_renewal=unexpected&company_device=1", "company_renewal=1"])("does not downgrade invalid renewal marker %s", marker => {
+  window.history.replaceState({}, "", `/?device_code=ABCD-1234&${marker}`);
+  render(<App />); expect(screen.getByRole("alert")).toHaveTextContent("Choose the intended scope");
+  expect(screen.queryByText("Review device renewal")).toBeNull();
+});

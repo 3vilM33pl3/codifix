@@ -155,6 +155,42 @@ interrupted replacement. Native Windows round-trip and interruption tests are
 part of candidate acceptance, not established by cross-compilation. Device
 synchronization runs in that user's context, not the machine service account.
 
+## Renew Company Device Access
+
+Renew an approved device whose time-limited company grants have expired:
+
+```bash
+codifix auth renew --company https://YOUR-COMPANY-MEMORY-ORIGIN
+# To print the approval URL and open it yourself:
+codifix auth renew --company https://YOUR-COMPANY-MEMORY-ORIGIN --no-browser
+```
+
+Sign in at the exact company origin as the human who approved this device. Review
+its existing device identity, every original project, and each original curated
+upload permission. Confirm the same scopes to renew access for up to 30 days.
+Current project permissions are checked again with every owner before activation.
+
+Renewal retains the original device and machine principal, credential,
+subscriptions, pinned trust, local databases, and queued uploads. It stores a
+separate resumable challenge in the operating system credential store; it does
+not overwrite the original enrollment. There is no need to log out, delete a
+profile, rebuild a cache, or replace queued contribution identities.
+
+If the command is interrupted or confirmation is uncertain, repeat the same
+command to resume the saved challenge. After a challenge is definitively expired
+or denied, request a fresh challenge while retaining the device:
+
+```bash
+codifix auth renew --company https://YOUR-COMPANY-MEMORY-ORIGIN --new-request
+```
+
+Do not replace a pending or uncertain challenge: retry its exact approval instead.
+Revoked devices or credentials and disabled principals cannot be renewed. Changes
+to the original scope, upload consent, manifest, registry, or subscription trust
+require a separate reviewed workflow; renewal does not grant additional access.
+An approval receipt does not itself mean synchronization has completed. Verify
+both synchronization progress and owner acceptance receipts for queued uploads.
+
 ## OpenBao Pattern
 
 OpenBao distributes the secret but is not a runtime dependency of Codifix:

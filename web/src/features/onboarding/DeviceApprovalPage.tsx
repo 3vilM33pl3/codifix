@@ -9,17 +9,18 @@ function humanSession(auth: AuthMeResponse): boolean {
   return auth.authenticated && auth.mode === "multi_user" && auth.principal.kind === "human_oidc";
 }
 
-export function DeviceApprovalPage({ initialCode, initialMode = "local" }: { initialCode: string; initialMode?: "local" | "company" | "invalid" }) {
+export function DeviceApprovalPage({ initialCode, initialMode = "local" }: { initialCode: string; initialMode?: "local" | "company" | "renewal" | "invalid" }) {
   const [mode, setMode] = useState(initialMode);
   const [locked, setLocked] = useState(false);
   return <><section className="panel" aria-label="Device enrollment scope">
-    <label>Enrollment scope<select value={mode} disabled={locked} onChange={e => setMode(e.target.value as "local" | "company")}>
+    <label>Enrollment scope<select value={mode} disabled={locked || initialMode === "renewal"} onChange={e => setMode(e.target.value as "local" | "company")}>
       {mode === "invalid" ? <option value="invalid">Choose enrollment scope explicitly</option> : null}
+      {mode === "renewal" ? <option value="renewal">Renew existing company device</option> : null}
       <option value="local">Legacy local owner instance</option><option value="company">Company-reviewed owner projects (read-only offline copy)</option>
     </select></label>
     <p>Company and legacy local enrollment are separate. A denied/unavailable company request never falls back to local approval.</p>
   </section>{mode === "invalid" ? <p role="alert">Invalid company enrollment marker. Choose the intended scope before reviewing.</p>
-    : mode === "company" ? <CompanyDeviceApproval initialCode={initialCode} onLock={setLocked} />
+    : mode === "company" || mode === "renewal" ? <CompanyDeviceApproval initialCode={initialCode} onLock={setLocked} renewal={mode === "renewal"} />
       : <LocalDeviceApprovalPage initialCode={initialCode} onLock={setLocked} />}</>;
 }
 

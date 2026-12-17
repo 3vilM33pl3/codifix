@@ -1499,6 +1499,8 @@ pub(in crate::commands) struct AuthArgs {
 pub(in crate::commands) enum AuthCommand {
     /// Enroll a device through human browser approval; secrets stay in macOS Keychain.
     Login(crate::commands::auth_enrollment::LoginArgs),
+    /// Renew the existing device and exact grants through fresh human browser approval.
+    Renew(crate::commands::auth_enrollment::RenewArgs),
     /// Revoke the enrolled device, then remove its Keychain credential.
     Logout(crate::commands::auth_enrollment::LogoutArgs),
     /// Preview a restricted internal expertise answerer; --confirm provisions it.

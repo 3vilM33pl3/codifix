@@ -303,15 +303,15 @@ async fn page(
     }
     Json(signed).into_response()
 }
-struct DeliveryFixture {
-    base: super::super::device::tests::Fixture,
+pub(crate) struct DeliveryFixture {
+    pub(crate) base: super::super::device::tests::Fixture,
     fake: FakeGateway,
     sync: InstanceSync,
     device: AuthenticatedPrincipal,
     server: tokio::task::JoinHandle<()>,
 }
 impl DeliveryFixture {
-    async fn new(n: u8) -> Option<Self> {
+    pub(crate) async fn new(n: u8) -> Option<Self> {
         let mut base = super::super::device::tests::fixture().await?;
         let (_, token, _) = super::super::device::tests::enroll(&base, n, AuthRole::Writer).await;
         let device =
@@ -415,7 +415,7 @@ impl DeliveryFixture {
         .await
         .expect("SQL locks must not span gateway HTTP")
     }
-    async fn share(&self) -> Uuid {
+    pub(crate) async fn share(&self) -> Uuid {
         let pool = &self.base.db.pool;
         sqlx::query("UPDATE auth_project_memberships SET role='operator' WHERE id=$1")
             .bind(self.base.membership)
@@ -510,7 +510,7 @@ impl DeliveryFixture {
             .unwrap();
         canonical
     }
-    async fn close(self) {
+    pub(crate) async fn close(self) {
         self.server.abort();
         self.base.db.cleanup().await.unwrap();
     }

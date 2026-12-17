@@ -41,3 +41,13 @@ pub struct CompanyDeviceApproveRequest {
     pub confirmed: bool,
     pub projects: Vec<CompanyDeviceSelection>,
 }
+
+/// Same credential and device; a fresh browser ceremony grants time only.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CompanyDeviceRenewalStartRequest {
+    pub enrollment_request_id: Uuid,
+    pub renewal_id: Uuid,
+    pub device_id: Uuid,
+    pub poll_sha256: String,
+}
