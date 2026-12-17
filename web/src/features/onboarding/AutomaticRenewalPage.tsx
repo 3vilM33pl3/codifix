@@ -11,7 +11,7 @@ const human = (a: AuthMeResponse) => a.authenticated && a.mode === "multi_user" 
 function validReview(r: AutomaticRenewalReview, deviceId: string): boolean {
   try {
     return r.device_id === deviceId && uuid(r.company_id) && typeof r.name === "string" && SHA.test(r.scope_sha256)
-      && typeof r.enabled === "boolean" && typeof r.eligible === "boolean" && (r.consent_id === null || uuid(r.consent_id))
+      && typeof r.enabled === "boolean" && typeof r.eligible === "boolean" && (r.consent_id === null || uuid(r.consent_id)) && (!r.enabled || r.consent_id !== null)
       && date(r.grant_until) && date(r.observed_at) && (r.next_due === null || date(r.next_due))
       && (r.last_checked_at === null || date(r.last_checked_at)) && (r.last_error === null || typeof r.last_error === "string")
       && Array.isArray(r.projects) && r.projects.length <= 32 && (!r.eligible || r.projects.length > 0)
@@ -24,6 +24,13 @@ function validReview(r: AutomaticRenewalReview, deviceId: string): boolean {
           && (p.project.curated_contributions_allowed === undefined || typeof p.project.curated_contributions_allowed === "boolean");
       });
   } catch { return false; }
+}
+
+function scopeTerms(r: AutomaticRenewalReview): string {
+  return JSON.stringify(r.projects.map(p => {
+    const m = p.project.manifest;
+    return [m.area, m.owner_instance_id, m.project_id, m.revision, p.manifest_sha256, Boolean(p.project.curated_contributions_allowed)];
+  }).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))));
 }
 
 export function AutomaticRenewalPage({ deviceId }: { deviceId: string }) {
@@ -75,7 +82,9 @@ export function AutomaticRenewalPage({ deviceId }: { deviceId: string }) {
       setPending(body);
       const value = await setAutomaticRenewalConsent(body, request.signal);
       if (request.signal.aborted) return;
-      if (!validReview(value, deviceId) || value.scope_sha256 !== body.scope_sha256 || value.enabled !== body.enabled)
+      if (!validReview(value, deviceId) || value.scope_sha256 !== body.scope_sha256 || value.enabled !== body.enabled
+        || (!body.enabled && value.consent_id !== body.expected_consent_id)
+        || (value.eligible && scopeTerms(value) !== scopeTerms(review)))
         throw new Error("Automatic renewal receipt does not match the reviewed device, scope and decision. Reload current status; no success is confirmed.");
       setReview(value); setPending(null);
       setMessage(value.enabled ? "Automatic renewal enabled for these existing projects." : "Automatic renewal disabled. No further automatic lease renewals will be requested.");

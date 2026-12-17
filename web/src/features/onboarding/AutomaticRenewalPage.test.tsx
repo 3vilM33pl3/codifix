@@ -32,7 +32,7 @@ it("requires explicit continuing consent after displaying exact device and origi
 });
 it("can disable existing consent even when current access is no longer eligible", async () => {
   vi.mocked(automaticRenewalReview).mockResolvedValue({ ...review, enabled: true, consent_id: id(9), projects: [], eligible: false, last_error: "Current owner permission denied" });
-  vi.mocked(setAutomaticRenewalConsent).mockResolvedValue({ ...review, enabled: false, consent_id: id(10), projects: [], eligible: false });
+  vi.mocked(setAutomaticRenewalConsent).mockResolvedValue({ ...review, enabled: false, consent_id: id(9), projects: [], eligible: false });
   await inspect(); fireEvent.click(screen.getByLabelText("I want to turn off automatic renewal for this device.")); fireEvent.click(screen.getByText("Turn off automatic renewal"));
   await screen.findByText("Automatic renewal disabled. No further automatic lease renewals will be requested.");
   expect(vi.mocked(setAutomaticRenewalConsent).mock.calls[0][0]).toMatchObject({ enabled: false, expected_consent_id: id(9) });
@@ -69,4 +69,19 @@ it("requires writable human authentication rather than service or read-only cont
   render(<AutomaticRenewalPage deviceId={review.device_id} />);
   await screen.findByText("Sign in to review automatic renewal");
   await waitFor(() => expect(screen.getByText("Review automatic renewal")).toBeDisabled());
+});
+it.each(["missing consent", "changed project", "changed upload consent"])("rejects malformed successful enable receipt: %s", async failure => {
+  const result: AutomaticRenewalReview = { ...review, enabled: true, consent_id: id(9) };
+  if (failure === "missing consent") result.consent_id = null;
+  if (failure === "changed project") result.projects = [{ ...review.projects[0], project: { ...review.projects[0].project, manifest: { ...manifest, project_id: id(55) } } }];
+  if (failure === "changed upload consent") result.projects = [{ ...review.projects[0], project: { ...review.projects[0].project, curated_contributions_allowed: false } }];
+  vi.mocked(setAutomaticRenewalConsent).mockResolvedValue(result);
+  await inspect(); fireEvent.click(screen.getByLabelText(consent)); fireEvent.click(screen.getByText("Enable automatic renewal"));
+  expect(await screen.findByRole("alert")).toHaveTextContent("does not match"); expect(screen.queryByText("Automatic renewal enabled for these existing projects.")).toBeNull();
+});
+it("does not confirm disabling a different consent policy", async () => {
+  vi.mocked(automaticRenewalReview).mockResolvedValue({ ...review, enabled: true, consent_id: id(9) });
+  vi.mocked(setAutomaticRenewalConsent).mockResolvedValue({ ...review, enabled: false, consent_id: id(10) });
+  await inspect(); fireEvent.click(screen.getByLabelText("I want to turn off automatic renewal for this device.")); fireEvent.click(screen.getByText("Turn off automatic renewal"));
+  expect(await screen.findByRole("alert")).toHaveTextContent("does not match"); expect(screen.queryByText("Automatic renewal disabled. No further automatic lease renewals will be requested.")).toBeNull();
 });
