@@ -33,6 +33,13 @@ function scopeTerms(r: AutomaticRenewalReview): string {
   }).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))));
 }
 
+function renewalIssue(error: string): string {
+  if (error === "consent_scope_changed") return "Automatic renewal is paused because project access changed. Turn it off, then review the current scope before enabling it again.";
+  if (error === "owner_review_required") return "Reload current status to review owner authorization before enabling automatic renewal again.";
+  if (error === "current_authority_unavailable") return "Current owner authorization is unavailable. Automatic renewal cannot proceed without current access; reload status for another check.";
+  return "The renewal check could not be completed. Reload current status to inspect access.";
+}
+
 export function AutomaticRenewalPage({ deviceId }: { deviceId: string }) {
   const [auth, setAuth] = useState<AuthMeResponse | null>(null);
   const [review, setReview] = useState<AutomaticRenewalReview | null>(null);
@@ -100,17 +107,17 @@ export function AutomaticRenewalPage({ deviceId }: { deviceId: string }) {
         <button disabled={!allowed || busy} onClick={() => void load()}>{review ? "Reload current status" : "Review automatic renewal"}</button>
       </section>
       {review ? <section className="panel" aria-label="Existing device automatic renewal"><h2>{review.name}</h2>
-        <dl><dt>Device</dt><dd>{review.device_id}</dd><dt>Company</dt><dd>{review.company_id}</dd><dt>Automatic renewal</dt><dd>{review.enabled ? "Enabled" : "Disabled"}</dd>
+        <dl><dt>Device</dt><dd>{review.device_id}</dd><dt>Company</dt><dd>{review.company_id}</dd><dt>Automatic renewal</dt><dd>{review.enabled ? review.last_error ? "Enabled (paused)" : "Enabled" : "Disabled"}</dd>
           <dt>Current lease expires</dt><dd>{review.grant_until}</dd><dt>Next renewal due</dt><dd>{review.next_due ?? "Not scheduled"}</dd>
           <dt>Last checked</dt><dd>{review.last_checked_at ?? "Not yet checked"}</dd><dt>Scope SHA-256</dt><dd>{review.scope_sha256}</dd></dl>
-        {review.last_error ? <p role="status">Last renewal: {review.last_error}</p> : null}
+        {review.last_error ? <p role="status">{renewalIssue(review.last_error)}</p> : null}
         <h3>Existing projects and permissions</h3>
         {review.projects.map(p => { const m = p.project.manifest; return <article key={`${m.area}/${m.owner_instance_id}/${m.project_id}`}>
           <h4>{m.project}</h4><p>{m.area} · project {m.project_id} · owner {m.owner_instance_id} · revision {m.revision}</p>
           <p>Offline copy retained; curated uploads {p.project.curated_contributions_allowed ? "allowed" : "not allowed"}. Manifest SHA-256 {p.manifest_sha256}.</p>
         </article>; })}
-        {!review.eligible ? <p>Current access is ineligible for automatic renewal. Expired, revoked, disabled or changed access needs a separate review. Existing automatic renewal can still be turned off.</p> : null}
-        {review.enabled ? <p>Turning this off stops future automatic renewals. Existing lease expiry and project revocation still apply.</p> : null}
+        {!review.eligible ? <p>Current access needs review before automatic renewal can be enabled. Expired or revoked access cannot be renewed automatically. Existing automatic renewal can still be turned off.</p> : null}
+        {review.enabled ? <p>Turning this off stops future automatic renewals. Existing lease expiry and project revocation still apply.</p> : <p>Automatic renewal is off. Your current lease remains valid until its expiry unless access is revoked.</p>}
         <label><input type="checkbox" checked={confirmed} disabled={!allowed || busy || (!review.enabled && !review.eligible)} onChange={e => setConfirmed(e.target.checked)} />{review.enabled ? "I want to turn off automatic renewal for this device." : "I approve automatic 30-day renewals for these exact existing projects until I turn it off or access is revoked."}</label>
         <button disabled={!allowed || busy || !confirmed || (!review.enabled && !review.eligible)} onClick={() => void change()}>{pending ? "Retry same consent decision" : review.enabled ? "Turn off automatic renewal" : "Enable automatic renewal"}</button>
         {pending ? <p>Outcome may already be recorded. Retry the same decision or reload current status before choosing a different decision.</p> : null}

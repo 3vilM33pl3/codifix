@@ -85,3 +85,21 @@ it("does not confirm disabling a different consent policy", async () => {
   await inspect(); fireEvent.click(screen.getByLabelText("I want to turn off automatic renewal for this device.")); fireEvent.click(screen.getByText("Turn off automatic renewal"));
   expect(await screen.findByRole("alert")).toHaveTextContent("does not match"); expect(screen.queryByText("Automatic renewal disabled. No further automatic lease renewals will be requested.")).toBeNull();
 });
+it("explains paused standing consent without exposing machine error codes and keeps turn-off available", async () => {
+  vi.mocked(automaticRenewalReview).mockResolvedValue({ ...review, enabled: true, consent_id: id(9), last_error: "consent_scope_changed" });
+  await inspect();
+  expect(screen.getByText("Enabled (paused)")).toBeInTheDocument();
+  expect(screen.getByText(/paused because project access changed/)).toBeInTheDocument();
+  expect(screen.queryByText(/consent_scope_changed/)).toBeNull();
+  fireEvent.click(screen.getByLabelText("I want to turn off automatic renewal for this device."));
+  expect(screen.getByText("Turn off automatic renewal")).toBeEnabled();
+});
+it("shows disabled policy awaiting owner review as off and offers a status reload", async () => {
+  vi.mocked(automaticRenewalReview).mockResolvedValue({ ...review, consent_id: id(9), projects: [], eligible: false, last_error: "owner_review_required" });
+  await inspect();
+  expect(screen.getByText("Disabled")).toBeInTheDocument();
+  expect(screen.getByText(/Reload current status to review owner authorization/)).toBeInTheDocument();
+  expect(screen.getByText(/current lease remains valid until its expiry/)).toBeInTheDocument();
+  expect(screen.getByText("Reload current status")).toBeEnabled();
+  expect(screen.queryByText(/owner_review_required/)).toBeNull();
+});
