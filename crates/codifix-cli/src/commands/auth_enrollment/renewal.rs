@@ -32,25 +32,25 @@ pub(super) async fn run(args: &RenewArgs, store: &impl CredentialStore) -> Resul
     let account = format!("renewal:{}", enrollment.device_id);
     let remote = transport::CompanyClient::new(origin.clone())?;
     let mut old = store.get(&service, &account)?;
-    if args.new_request {
-        if let Some(bytes) = &old {
-            let saved: Challenge = serde_json::from_slice(bytes).map_err(|_| {
-                anyhow::anyhow!("saved renewal challenge is invalid; enrollment retained")
-            })?;
-            validate_challenge(&saved, &enrollment)?;
-            let status = remote
-                .renewal_poll(&OnboardingDevicePollRequest {
-                    request_id: saved.renewal_id,
-                    poll_secret: saved.poll_secret,
-                })
-                .await?;
-            if !matches!(status.status.as_str(), "expired" | "denied") {
-                bail!(
-                    "existing renewal is not confirmed expired or denied; rerun without --new-request to resume it; saved challenge retained"
-                );
-            }
-            old = None;
+    if args.new_request
+        && let Some(bytes) = &old
+    {
+        let saved: Challenge = serde_json::from_slice(bytes).map_err(|_| {
+            anyhow::anyhow!("saved renewal challenge is invalid; enrollment retained")
+        })?;
+        validate_challenge(&saved, &enrollment)?;
+        let status = remote
+            .renewal_poll(&OnboardingDevicePollRequest {
+                request_id: saved.renewal_id,
+                poll_secret: saved.poll_secret,
+            })
+            .await?;
+        if !matches!(status.status.as_str(), "expired" | "denied") {
+            bail!(
+                "existing renewal is not confirmed expired or denied; rerun without --new-request to resume it; saved challenge retained"
+            );
         }
+        old = None;
     }
     let challenge: Challenge = match old {
         Some(bytes) => serde_json::from_slice(&bytes).map_err(|_| {

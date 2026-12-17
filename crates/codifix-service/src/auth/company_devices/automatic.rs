@@ -286,14 +286,16 @@ async fn review_for(
         human(state, &mut tx, actor).await?;
         renewal::fence(&mut tx, device).await?;
         let current = renewal::bindings(state, &mut tx, device, identity.id).await;
-        if owners.is_ok() && head(&mut tx, device).await? == consent {
-            if let Ok(current) = current {
-                if live(&mut tx, &current).await.is_ok() && Some(fingerprint(&current)?) == before {
-                    result.eligible = true;
-                    result.scope_sha256 = before.unwrap();
-                    result.projects = projects;
-                }
-            }
+        if owners.is_ok()
+            && head(&mut tx, device).await? == consent
+            && let Ok(current) = current
+            && let Some(expected_scope) = before
+            && live(&mut tx, &current).await.is_ok()
+            && fingerprint(&current)? == expected_scope
+        {
+            result.eligible = true;
+            result.scope_sha256 = expected_scope;
+            result.projects = projects;
         }
         tx.commit().await.map_err(ApiError::sql)?;
     }

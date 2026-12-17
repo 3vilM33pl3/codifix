@@ -141,9 +141,11 @@ pub(super) async fn bindings(
                 tx,
                 device,
                 human_id,
-                &row.try_get::<String, _>("area").map_err(ApiError::sql)?,
-                row.try_get("owner_instance_id").map_err(ApiError::sql)?,
-                row.try_get("project_id").map_err(ApiError::sql)?,
+                (
+                    &row.try_get::<String, _>("area").map_err(ApiError::sql)?,
+                    row.try_get("owner_instance_id").map_err(ApiError::sql)?,
+                    row.try_get("project_id").map_err(ApiError::sql)?,
+                ),
                 false,
             )
             .await?,
@@ -511,11 +513,11 @@ pub(crate) async fn approve(
     Extension(actor): Extension<AuthenticatedPrincipal>,
     Json(request): Json<CompanyDeviceApproveRequest>,
 ) -> Result<Json<OnboardingDevicePollResponse>, ApiError> {
-    approve_with_authority(state, Authority::Browser(actor), request).await
+    approve_with_authority(state, Authority::Browser(Box::new(actor)), request).await
 }
 
 enum Authority {
-    Browser(AuthenticatedPrincipal),
+    Browser(Box<AuthenticatedPrincipal>),
     StandingConsent(Uuid),
 }
 impl Authority {

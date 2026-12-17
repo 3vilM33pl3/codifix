@@ -309,7 +309,7 @@ pub(super) async fn parent_binding(
     owner: Uuid,
     project: Uuid,
 ) -> Result<CompanyDeviceBinding, ApiError> {
-    binding_with_expiry(state, tx, device_id, human_id, area, owner, project, true).await
+    binding_with_expiry(state, tx, device_id, human_id, (area, owner, project), true).await
 }
 
 // Expired credentials may prove possession only inside a renewal ceremony.
@@ -319,11 +319,10 @@ async fn binding_with_expiry(
     tx: &mut Transaction<'_, Postgres>,
     device_id: Uuid,
     human_id: Uuid,
-    area: &str,
-    owner: Uuid,
-    project: Uuid,
+    scope: (&str, Uuid, Uuid),
     require_live: bool,
 ) -> Result<CompanyDeviceBinding, ApiError> {
+    let (area, owner, project) = scope;
     let human=sqlx::query("SELECT issuer,subject FROM auth_principals WHERE id=$1 AND kind='human_oidc' AND disabled_at IS NULL FOR SHARE").bind(human_id).fetch_optional(&mut **tx).await.map_err(ApiError::sql)?.ok_or_else(denied)?;
     let row=sqlx::query("SELECT d.*,r.request_id,r.status,r.approved_by,r.machine_principal_id AS decided_machine,r.selection_json,r.credential_hash FROM onboarding_devices d JOIN onboarding_device_requests r ON r.device_id=d.id WHERE d.id=$1 FOR SHARE OF d,r")
         .bind(device_id).fetch_optional(&mut **tx).await.map_err(ApiError::sql)?.ok_or_else(denied)?;
