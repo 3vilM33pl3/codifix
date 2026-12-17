@@ -112,7 +112,7 @@ async fn company_device_uses_signed_scoped_feed_without_owner_device_or_bearer()
     let mut renewed = approval.clone();
     renewed.operation_id = Uuid::new_v4();
     renewed.expires_at = chrono::Utc::now() + chrono::Duration::days(1);
-    super::super::company_device_delivery::approve(
+    let _ = super::super::company_device_delivery::approve(
         State(f.base.state.clone()),
         Extension(delegate.clone()),
         Json(renewed.clone()),
@@ -158,7 +158,7 @@ async fn company_device_uses_signed_scoped_feed_without_owner_device_or_bearer()
     let mut different = renewed.clone();
     different.operation_id = Uuid::new_v4();
     different.credential_sha256 = "f".repeat(64);
-    super::super::company_device_delivery::approve(
+    let _ = super::super::company_device_delivery::approve(
         State(f.base.state.clone()),
         Extension(delegate.clone()),
         Json(different.clone()),

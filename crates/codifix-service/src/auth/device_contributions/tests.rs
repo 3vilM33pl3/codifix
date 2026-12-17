@@ -261,7 +261,7 @@ async fn renewed_authority_replays_expired_grant_contributions_and_resolutions()
     let (actor, mut old) = crate::auth::company_device_delivery::tests::setup(&mut f).await;
     old.curated_contributions_allowed = true;
     old.expires_at = chrono::Utc::now() + chrono::Duration::seconds(5);
-    crate::auth::company_device_delivery::approve(
+    let _ = crate::auth::company_device_delivery::approve(
         State(f.state.clone()),
         Extension(actor.clone()),
         Json(old.clone()),
@@ -353,7 +353,7 @@ async fn renewed_authority_replays_expired_grant_contributions_and_resolutions()
     let mut renewed = old.clone();
     renewed.operation_id = Uuid::new_v4();
     renewed.expires_at = chrono::Utc::now() + chrono::Duration::days(1);
-    crate::auth::company_device_delivery::approve(
+    let _ = crate::auth::company_device_delivery::approve(
         State(f.state.clone()),
         Extension(actor.clone()),
         Json(renewed.clone()),
@@ -421,7 +421,7 @@ async fn renewed_authority_replays_expired_grant_contributions_and_resolutions()
     let mut changed = renewed.clone();
     changed.operation_id = Uuid::new_v4();
     changed.credential_sha256 = "f".repeat(64);
-    crate::auth::company_device_delivery::approve(
+    let _ = crate::auth::company_device_delivery::approve(
         State(f.state.clone()),
         Extension(actor.clone()),
         Json(changed.clone()),
