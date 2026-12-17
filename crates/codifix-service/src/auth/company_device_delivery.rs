@@ -222,6 +222,32 @@ pub(super) async fn approved(
     Ok((receipt.0, selected))
 }
 
+/// Load retained history only after the caller has fully authorized `current`.
+/// The old lease may have expired; it never supplies current authority.
+/// Its exact immutable identity, scope, policy and consent must still match.
+pub(super) async fn historical_same_authority(
+    tx: &mut Transaction<'_, Postgres>,
+    current: &OwnerDeviceApprovalReceipt,
+    historical_id: Uuid,
+) -> Result<OwnerDeviceApprovalReceipt, ApiError> {
+    let saved: SqlJson<OwnerDeviceApprovalReceipt> = sqlx::query_scalar(
+        "SELECT receipt_json FROM onboarding_delegated_device_approvals WHERE operation_id=$1",
+    )
+    .bind(historical_id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(ApiError::sql)?
+    .ok_or_else(changed)?;
+    if saved.0.request.operation_id != historical_id
+        || saved.0.request_sha256 != digest(&saved.0.request)?
+        || current.request_sha256 != digest(&current.request)?
+        || !saved.0.has_same_authority(current)
+    {
+        return Err(changed());
+    }
+    Ok(saved.0)
+}
+
 pub(crate) async fn approve(
     State(state): State<AppState>,
     Extension(actor): Extension<AuthenticatedPrincipal>,

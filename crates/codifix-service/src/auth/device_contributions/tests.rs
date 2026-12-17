@@ -254,3 +254,211 @@ fn wire_accepts_no_raw_or_session_fields() {
         .is_err()
     );
 }
+
+#[tokio::test]
+async fn renewed_authority_replays_expired_grant_contributions_and_resolutions() {
+    let Some(mut f) = fixture().await else { return };
+    let (actor, mut old) = crate::auth::company_device_delivery::tests::setup(&mut f).await;
+    old.curated_contributions_allowed = true;
+    old.expires_at = chrono::Utc::now() + chrono::Duration::seconds(5);
+    crate::auth::company_device_delivery::approve(
+        State(f.state.clone()),
+        Extension(actor.clone()),
+        Json(old.clone()),
+    )
+    .await
+    .unwrap();
+    let input = CuratedDeviceContribution {
+        schema_version: 2,
+        operation_id: Uuid::new_v4(),
+        binding: LaptopContributionBinding {
+            scope: LaptopContributionScope {
+                company_id: old.company_id,
+                area: old.area,
+                owner_instance_id: old.owner_instance_id,
+                project_id: old.project_id,
+                space_id: Uuid::new_v4(),
+            },
+            device_id: old.device_id,
+            manifest_revision: old.manifest_revision,
+            manifest_sha256: old.manifest_sha256.clone(),
+        },
+        local_memory_id: Uuid::new_v4(),
+        authored_at: chrono::Utc::now(),
+        change: CuratedDeviceChange::Add {
+            content: CuratedDeviceContent {
+                canonical_text: "Retained renewal contribution".into(),
+                summary: "Retained fact".into(),
+                memory_type: MemoryType::Implementation,
+                importance: 3,
+                confidence: 0.8,
+            },
+        },
+    };
+    let add = OwnerDeviceContributionRequest {
+        approval_id: old.operation_id,
+        contribution: input.clone(),
+    };
+    let call = |r| submit(State(f.state.clone()), Extension(actor.clone()), Json(r));
+    let first = call(add.clone()).await.unwrap().0;
+    let mut correction = add.clone();
+    correction.contribution.operation_id = Uuid::new_v4();
+    correction.contribution.local_memory_id = Uuid::new_v4();
+    let CuratedDeviceChange::Add { content } = input.change else {
+        panic!()
+    };
+    correction.contribution.change = CuratedDeviceChange::Correct {
+        target_canonical_id: first.owner_canonical_id.unwrap(),
+        expected_version: 1,
+        content,
+    };
+    let proposal = call(correction.clone()).await.unwrap().0;
+    let decision = LoopMemoryProposalDecisionRequest {
+        reviewer: None,
+        reason: None,
+        edited_candidate: None,
+        edited_evidence: None,
+        edited_risk_notes: None,
+    };
+    let context = codifix_store::events::MutationContext {
+        actor_id: f.human.id.to_string(),
+        actor_name: "Reviewer".into(),
+        source: "renewal-test".into(),
+        occurred_at: None,
+    };
+    crate::repository::handlers::loops::proposal_decisions::decide(
+        &f.db.pool,
+        &f.state.config.procedural,
+        proposal.proposal_id.unwrap(),
+        "approved",
+        &decision,
+        &context,
+        &codifix_store::jobs::JobActor::Principal(f.human.id),
+    )
+    .await
+    .unwrap();
+    let status = |approval_id| OwnerDeviceContributionStatusRequest {
+        approval_id,
+        operation_id: proposal.operation_id,
+    };
+    let original = owner_resolution(
+        State(f.state.clone()),
+        Extension(actor.clone()),
+        Json(status(old.operation_id)),
+    )
+    .await
+    .unwrap()
+    .0
+    .unwrap();
+    let mut renewed = old.clone();
+    renewed.operation_id = Uuid::new_v4();
+    renewed.expires_at = chrono::Utc::now() + chrono::Duration::days(1);
+    crate::auth::company_device_delivery::approve(
+        State(f.state.clone()),
+        Extension(actor.clone()),
+        Json(renewed.clone()),
+    )
+    .await
+    .unwrap();
+    tokio::time::sleep(
+        (old.expires_at - chrono::Utc::now())
+            .to_std()
+            .unwrap_or_default()
+            + std::time::Duration::from_millis(20),
+    )
+    .await;
+    assert!(
+        call(add.clone()).await.is_err(),
+        "expired historical approval grants no access"
+    );
+    let mut new_add = add.clone();
+    new_add.approval_id = renewed.operation_id;
+    assert_eq!(call(new_add.clone()).await.unwrap().0, first);
+    correction.approval_id = renewed.operation_id;
+    assert_eq!(call(correction.clone()).await.unwrap().0, proposal);
+    assert_eq!(
+        super::status(
+            State(f.state.clone()),
+            Extension(actor.clone()),
+            Json(status(renewed.operation_id))
+        )
+        .await
+        .unwrap()
+        .0
+        .unwrap(),
+        proposal
+    );
+    let replay = owner_resolution(
+        State(f.state.clone()),
+        Extension(actor.clone()),
+        Json(status(renewed.operation_id)),
+    )
+    .await
+    .unwrap()
+    .0
+    .unwrap();
+    assert_eq!(
+        serde_json::to_value(replay).unwrap(),
+        serde_json::to_value(original).unwrap()
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM device_curated_contribution_receipts")
+            .fetch_one(&f.db.pool)
+            .await
+            .unwrap(),
+        2
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, Uuid>(
+            "SELECT approval_id FROM device_curated_contribution_receipts WHERE operation_id=$1"
+        )
+        .bind(first.operation_id)
+        .fetch_one(&f.db.pool)
+        .await
+        .unwrap(),
+        old.operation_id
+    );
+    let mut changed = renewed.clone();
+    changed.operation_id = Uuid::new_v4();
+    changed.credential_sha256 = "f".repeat(64);
+    crate::auth::company_device_delivery::approve(
+        State(f.state.clone()),
+        Extension(actor.clone()),
+        Json(changed.clone()),
+    )
+    .await
+    .unwrap();
+    new_add.approval_id = changed.operation_id;
+    assert_eq!(
+        call(new_add).await.unwrap_err().status,
+        StatusCode::CONFLICT
+    );
+    assert!(
+        super::status(
+            State(f.state.clone()),
+            Extension(actor.clone()),
+            Json(status(changed.operation_id))
+        )
+        .await
+        .is_err()
+    );
+    assert!(
+        owner_resolution(
+            State(f.state.clone()),
+            Extension(actor.clone()),
+            Json(status(changed.operation_id))
+        )
+        .await
+        .is_err()
+    );
+    sqlx::query("UPDATE auth_project_memberships SET role='reader' WHERE id=$1")
+        .bind(f.membership)
+        .execute(&f.db.pool)
+        .await
+        .unwrap();
+    assert!(
+        call(correction).await.is_err(),
+        "historical replay still requires current curation permission"
+    );
+    f.db.cleanup().await.unwrap();
+}
