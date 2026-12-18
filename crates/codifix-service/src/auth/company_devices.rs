@@ -15,7 +15,9 @@ use serde_json::json;
 use sqlx::{Postgres, Row, Transaction, postgres::PgRow, types::Json as SqlJson};
 use uuid::Uuid;
 
+pub(crate) mod automatic;
 mod enrollment;
+pub(crate) mod renewal;
 #[cfg(test)]
 pub(crate) mod tests;
 mod transport;
@@ -307,6 +309,20 @@ pub(super) async fn parent_binding(
     owner: Uuid,
     project: Uuid,
 ) -> Result<CompanyDeviceBinding, ApiError> {
+    binding_with_expiry(state, tx, device_id, human_id, (area, owner, project), true).await
+}
+
+// Expired credentials may prove possession only inside a renewal ceremony.
+// Revocation, disabled identities and exact original authority still fail closed.
+async fn binding_with_expiry(
+    state: &AppState,
+    tx: &mut Transaction<'_, Postgres>,
+    device_id: Uuid,
+    human_id: Uuid,
+    scope: (&str, Uuid, Uuid),
+    require_live: bool,
+) -> Result<CompanyDeviceBinding, ApiError> {
+    let (area, owner, project) = scope;
     let human=sqlx::query("SELECT issuer,subject FROM auth_principals WHERE id=$1 AND kind='human_oidc' AND disabled_at IS NULL FOR SHARE").bind(human_id).fetch_optional(&mut **tx).await.map_err(ApiError::sql)?.ok_or_else(denied)?;
     let row=sqlx::query("SELECT d.*,r.request_id,r.status,r.approved_by,r.machine_principal_id AS decided_machine,r.selection_json,r.credential_hash FROM onboarding_devices d JOIN onboarding_device_requests r ON r.device_id=d.id WHERE d.id=$1 FOR SHARE OF d,r")
         .bind(device_id).fetch_optional(&mut **tx).await.map_err(ApiError::sql)?.ok_or_else(denied)?;
@@ -360,7 +376,7 @@ pub(super) async fn parent_binding(
     {
         return Err(denied());
     }
-    let live=sqlx::query("SELECT t.token_hash,t.expires_at,p.global_role,p.global_permissions_json,p.groups_json FROM auth_principals p JOIN auth_service_tokens t ON t.principal_id=p.id WHERE p.id=$1 AND p.kind='service_token' AND p.disabled_at IS NULL AND t.id=$2 AND t.revoked_at IS NULL AND t.expires_at>clock_timestamp() FOR SHARE OF p,t")
+    let live=sqlx::query("SELECT t.token_hash,t.expires_at,p.global_role,p.global_permissions_json,p.groups_json FROM auth_principals p JOIN auth_service_tokens t ON t.principal_id=p.id WHERE p.id=$1 AND p.kind='service_token' AND p.disabled_at IS NULL AND t.id=$2 AND t.revoked_at IS NULL FOR SHARE OF p,t")
         .bind(machine_principal_id).bind(service_token_id).fetch_optional(&mut **tx).await.map_err(ApiError::sql)?.ok_or_else(denied)?;
     if live
         .try_get::<Vec<u8>, _>("token_hash")
@@ -368,10 +384,6 @@ pub(super) async fn parent_binding(
         != row
             .try_get::<Vec<u8>, _>("credential_hash")
             .map_err(ApiError::sql)?
-        || live
-            .try_get::<Option<DateTime<Utc>>, _>("expires_at")
-            .map_err(ApiError::sql)?
-            != Some(intent.grant_until)
         || live
             .try_get::<Option<String>, _>("global_role")
             .map_err(ApiError::sql)?
@@ -402,7 +414,7 @@ pub(super) async fn parent_binding(
         .try_get::<SqlJson<OnboardingProject>, _>("manifest_json")
         .map_err(ApiError::sql)?
         .0;
-    let approval = selection
+    let mut approval = selection
         .try_get::<SqlJson<OwnerDeviceApprovalReceipt>, _>("approval_json")
         .map_err(ApiError::sql)?
         .0;
@@ -439,12 +451,26 @@ pub(super) async fn parent_binding(
     }
     transport::validate_receipt(&selected.request, &approval)?;
     transport::validate_bootstrap(&selected.request, &bootstrap)?;
+    let token_expiry = live
+        .try_get::<Option<DateTime<Utc>>, _>("expires_at")
+        .map_err(ApiError::sql)?;
+    let effective_until = if let Some((renewed, until)) =
+        renewal::effective(tx, device_id, human_id, &intent, selected, &bootstrap).await?
+    {
+        approval = renewed;
+        until
+    } else {
+        intent.grant_until
+    };
+    if token_expiry != Some(effective_until) {
+        return Err(denied());
+    }
     let still_live: bool = sqlx::query_scalar("SELECT $1::timestamptz>clock_timestamp()")
-        .bind(intent.grant_until)
+        .bind(effective_until)
         .fetch_one(&mut **tx)
         .await
         .map_err(ApiError::sql)?;
-    if !still_live {
+    if require_live && !still_live {
         return Err(denied());
     }
     Ok(CompanyDeviceBinding {

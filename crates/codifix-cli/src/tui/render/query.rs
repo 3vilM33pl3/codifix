@@ -344,19 +344,6 @@ pub(in crate::tui) fn query_text_window(
     (lines, offset.min(u16::MAX as usize) as u16)
 }
 
-#[cfg(test)]
-mod window_tests {
-    use super::*;
-    #[test]
-    fn query_scroll_window_reaches_text_beyond_u16() {
-        let lines = (0..70_000)
-            .map(|n| Line::from(format!("line {n}")))
-            .collect();
-        let (window, offset) = query_text_window(lines, 80, 69_999);
-        assert_eq!(window[offset as usize].to_string(), "line 69999");
-    }
-}
-
 /// Paragraph receives logical lines; newlines inside styled spans must become
 /// separate lines so both display and wrapped scroll limits preserve the text.
 pub(in crate::tui) fn query_expand_lines(lines: Vec<Line<'static>>) -> Vec<Line<'static>> {
@@ -379,4 +366,17 @@ pub(in crate::tui) fn query_expand_lines(lines: Vec<Line<'static>>) -> Vec<Line<
         finish(&mut spans, &mut output);
     }
     output
+}
+
+#[cfg(test)]
+mod window_tests {
+    use super::*;
+    #[test]
+    fn query_scroll_window_reaches_text_beyond_u16() {
+        let lines = (0..70_000)
+            .map(|n| Line::from(format!("line {n}")))
+            .collect();
+        let (window, offset) = query_text_window(lines, 80, 69_999);
+        assert_eq!(window[offset as usize].to_string(), "line 69999");
+    }
 }

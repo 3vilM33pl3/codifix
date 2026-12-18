@@ -15,6 +15,7 @@ use codifix_federation_runtime::{DeviceProjectSubscription, SignedProjectPage};
 use codifix_record::*;
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
+use sqlx::{Postgres, Transaction, types::Json as SqlJson};
 use std::time::Duration;
 use uuid::Uuid;
 
@@ -40,6 +41,53 @@ pub(super) fn binding_hash(binding: &CompanyDeviceBinding) -> Result<Vec<u8>, Ap
         "registry":binding.registry_sha256,"owner":binding.owner}))
     .map(|v| Sha256::digest(v).to_vec())
     .map_err(|_| changed())
+}
+
+/// A nonce keeps its original request bytes across lease renewal. Only an
+/// immutable, previously activated approval with the exact same authority can
+/// explain a changed lease operation; current authorization is checked by the
+/// caller independently before and after owner HTTP.
+async fn same_snapshot_request(
+    tx: &mut Transaction<'_, Postgres>,
+    binding: &CompanyDeviceBinding,
+    saved: &Value,
+    current: &Value,
+) -> Result<(), ApiError> {
+    if saved == current {
+        return Ok(());
+    }
+    let prior = saved
+        .get("approval")
+        .and_then(Value::as_str)
+        .and_then(|value| Uuid::parse_str(value).ok())
+        .ok_or_else(changed)?;
+    let mut normalized = saved.clone();
+    let object = normalized.as_object_mut().ok_or_else(changed)?;
+    object.insert(
+        "approval".into(),
+        json!(binding.approval.request.operation_id),
+    );
+    if normalized != *current {
+        return Err(changed());
+    }
+    let receipts: Vec<SqlJson<OwnerDeviceApprovalReceipt>> = sqlx::query_scalar(
+        "SELECT receipt FROM (SELECT approval_json AS receipt FROM onboarding_company_device_selections WHERE device_id=$1 UNION ALL SELECT e.value AS receipt FROM onboarding_company_device_renewal_activations a CROSS JOIN LATERAL jsonb_array_elements(a.evidence_json->'receipts') AS e(value) WHERE a.device_id=$1) history WHERE receipt#>>'{request,operation_id}'=$2 LIMIT 2",
+    )
+    .bind(binding.device_id)
+    .bind(prior.to_string())
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(ApiError::sql)?;
+    let [receipt] = receipts.as_slice() else {
+        return Err(changed());
+    };
+    if receipt.0.request.operation_id != prior
+        || receipt.0.request_sha256 != super::company_device_delivery::digest(&receipt.0.request)?
+        || !receipt.0.has_same_authority(&binding.approval)
+    {
+        return Err(changed());
+    }
+    Ok(())
 }
 fn origin(owner: &codifix_config::CompanyOwnerConfig) -> Result<reqwest::Url, ApiError> {
     let url = reqwest::Url::parse(&owner.base_url).map_err(|_| denied())?;
@@ -210,9 +258,7 @@ pub(super) async fn snapshot(
         .bind(binding.device_id).bind(request.nonce).bind(&bound).execute(&mut *tx).await.map_err(ApiError::sql)?;
     let saved: Value = sqlx::query_scalar("SELECT request_json FROM onboarding_company_device_delivery_requests WHERE device_id=$1 AND nonce=$2")
         .bind(binding.device_id).bind(request.nonce).fetch_one(&mut *tx).await.map_err(ApiError::sql)?;
-    if saved != bound {
-        return Err(changed());
-    }
+    same_snapshot_request(&mut tx, &binding, &saved, &bound).await?;
     tx.commit().await.map_err(ApiError::sql)?;
     let transport = OwnerDeviceSnapshotRequest {
         approval_id: binding.approval.request.operation_id,

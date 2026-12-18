@@ -40,7 +40,7 @@ pub(super) fn validate_bootstrap(
     }
     Ok(())
 }
-async fn post<T: Serialize, R: DeserializeOwned>(
+pub(super) async fn post<T: Serialize, R: DeserializeOwned>(
     owner: &codifix_config::CompanyOwnerConfig,
     path: &str,
     body: &T,

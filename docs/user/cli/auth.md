@@ -155,6 +155,98 @@ interrupted replacement. Native Windows round-trip and interruption tests are
 part of candidate acceptance, not established by cross-compilation. Device
 synchronization runs in that user's context, not the machine service account.
 
+## Renew Company Device Access
+
+Renew an approved device whose time-limited company grants have expired:
+
+```bash
+codifix auth renew --company https://YOUR-COMPANY-MEMORY-ORIGIN
+# To print the approval URL and open it yourself:
+codifix auth renew --company https://YOUR-COMPANY-MEMORY-ORIGIN --no-browser
+```
+
+Sign in at the exact company origin as the human who approved this device. Review
+its existing device identity, every original project, and each original curated
+upload permission. Confirm the same scopes to renew access for up to 30 days.
+Current project permissions are checked again with every owner before activation.
+
+Renewal retains the original device and machine principal, credential,
+subscriptions, pinned trust, local databases, and queued uploads. It stores a
+separate resumable challenge in the operating system credential store; it does
+not overwrite the original enrollment. There is no need to log out, delete a
+profile, rebuild a cache, or replace queued contribution identities.
+
+If the command is interrupted or confirmation is uncertain, repeat the same
+command to resume the saved challenge. After a challenge is definitively expired
+or denied, request a fresh challenge while retaining the device:
+
+```bash
+codifix auth renew --company https://YOUR-COMPANY-MEMORY-ORIGIN --new-request
+```
+
+Do not replace a pending or uncertain challenge: retry its exact approval instead.
+Revoked devices or credentials and disabled principals cannot be renewed. Changes
+to the original scope, upload consent, manifest, registry, or subscription trust
+require a separate reviewed workflow; renewal does not grant additional access.
+An approval receipt does not itself mean synchronization has completed. Verify
+both synchronization progress and owner acceptance receipts for queued uploads.
+
+## Automatic Company Device Renewal
+
+The company device page can enable automatic renewal for an existing approved
+device. Sign in as the human who owns that device, review its exact projects and
+existing offline and upload permissions, then explicitly enable automatic
+renewal. The consent continues until you turn it off or access is no longer
+eligible. It does not add projects, upload permissions, or model disclosure.
+
+The company coordinator checks the standing consent and renews each 30-day lease
+seven days before expiry. This runs on the coordinator, including while the
+laptop is asleep, and retains the same device, credential, subscriptions, and
+queued upload identities. Each attempt checks current owner permissions and
+pinned trust again. Failed attempts are recorded and retried with bounded delay;
+restart resumes retained work rather than inventing new authority.
+
+The device page shows the lease expiry, next renewal time, last check, and any
+renewal failure. You can turn automatic renewal off from the same page even when
+the device is no longer eligible. Revoking the device or credential, disabling
+the owning account, or changing the reviewed scope prevents renewal.
+
+Automatic renewal extends a still-valid lease. If the coordinator remains
+unavailable until a lease has already expired, use the manual `auth renew`
+browser ceremony above. Automatic renewal never revives expired or revoked
+authority.
+
+### Upgrading a separately owned company database
+
+Renewal adds migrations **0107–0108**. In `verify_only` deployments, the database
+owner applies migrations before restarting the upgraded company service. Retain
+the existing device credentials and project subscriptions. Automatic renewal
+remains off until the owning human explicitly enables it in the device page.
+
+If the service uses a separate runtime role, grant that role access to the new
+tables. Replace `codifix_app` below with the deployment's existing runtime role;
+run this as the schema owner after migration:
+
+```sql
+GRANT SELECT, INSERT, UPDATE ON
+  onboarding_company_device_renewals,
+  onboarding_company_device_renewal_outcomes,
+  onboarding_company_device_automatic_heads,
+  onboarding_company_device_automatic_checks TO codifix_app;
+GRANT SELECT, INSERT ON
+  onboarding_company_device_renewal_activations,
+  onboarding_company_device_automatic_consents,
+  onboarding_company_device_automatic_revocations,
+  onboarding_company_device_automatic_attempts TO codifix_app;
+```
+
+Keep immutable histories without UPDATE or DELETE privileges, and keep the
+runtime role unable to write `_sqlx_migrations`. The runtime also retains its
+existing authentication, project and protected audit permissions. Restart the
+service, enable renewal through the owning-human browser review, and verify that
+the page records a successful worker check and the next due time. If a lease has
+already expired, complete manual renewal first.
+
 ## OpenBao Pattern
 
 OpenBao distributes the secret but is not a runtime dependency of Codifix:

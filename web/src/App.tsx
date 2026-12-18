@@ -26,6 +26,7 @@ import { InboxPage } from "./features/inbox/InboxPage";
 import { JobsTab } from "./features/jobs/JobsTab";
 import { SupervisorTab } from "./features/supervisor/SupervisorTab";
 import { OfflineTab } from "./features/offline/OfflineTab";
+import { AutomaticRenewalPage } from "./features/onboarding/AutomaticRenewalPage";
 import { DeviceApprovalPage } from "./features/onboarding/DeviceApprovalPage";
 import { useAppShell } from "./hooks/useAppShell";
 import { MORE_TABS, PRIMARY_TABS, type Tab } from "./tabs";
@@ -36,8 +37,10 @@ const GraphTab = lazy(() => import("./features/graph/GraphTab").then((module) =>
 export default function App() {
   const [agentLink] = useState(() => consumeAgentRequestLink(window.location, window.history));
   const query = new URLSearchParams(window.location.search);
+  if (query.has("company_device_auto_renewal")) return <AutomaticRenewalPage deviceId={query.getAll("company_device_auto_renewal").length === 1 ? query.get("company_device_auto_renewal")! : ""} />;
   const deviceCode = query.get("device_code");
-  const mode = query.has("company_device") ? query.get("company_device") === "1" ? "company" : "invalid" : "local";
+  const renewal = query.has("company_renewal");
+  const mode = renewal ? query.get("company_renewal") === "1" && query.get("company_device") === "1" ? "renewal" : "invalid" : query.has("company_device") ? query.get("company_device") === "1" ? "company" : "invalid" : "local";
   if (deviceCode === null && query.get("inbox") === "1") return <InboxPage conversationId={query.get("conversation")} />;
   return deviceCode === null ? <MemoryApp agentLink={agentLink} /> : <DeviceApprovalPage initialCode={deviceCode} initialMode={mode} />;
 }

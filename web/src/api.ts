@@ -451,7 +451,7 @@ export async function deviceReview(userCode: string, signal?: AbortSignal): Prom
   return parseDeviceApprovalResponse(response);
 }
 
-async function companyDeviceRequest<T>(path: string, signal?: AbortSignal, body?: import("./features/onboarding/types").CompanyDeviceApprovalRequest): Promise<T> {
+async function companyDeviceRequest<T>(path: string, signal?: AbortSignal, body?: import("./features/onboarding/types").CompanyDeviceApprovalRequest | import("./features/onboarding/automaticRenewalTypes").AutomaticRenewalConsent): Promise<T> {
   let response: Response;
   try {
     response = await apiFetch(path, { signal, cache: "no-store", redirect: "error",
@@ -476,6 +476,22 @@ export async function companyDeviceReview(code: string, signal?: AbortSignal): P
 }
 export async function approveCompanyDevice(request: import("./features/onboarding/types").CompanyDeviceApprovalRequest, signal?: AbortSignal): Promise<import("./features/onboarding/types").DeviceApprovalReceipt> {
   return companyDeviceRequest("/v1/onboarding/company/device/approve", signal, request);
+}
+
+export async function companyDeviceRenewalReview(code: string, signal?: AbortSignal): Promise<import("./features/onboarding/types").CompanyDeviceReview> {
+  if (!/^[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(code)) throw new Error("Invalid public device user code.");
+  return companyDeviceRequest(`/v1/onboarding/company/device/renewal/review?${new URLSearchParams({ code })}`, signal);
+}
+export async function approveCompanyDeviceRenewal(request: import("./features/onboarding/types").CompanyDeviceApprovalRequest, signal?: AbortSignal): Promise<import("./features/onboarding/types").DeviceApprovalReceipt> {
+  return companyDeviceRequest("/v1/onboarding/company/device/renewal/approve", signal, request);
+}
+
+export async function automaticRenewalReview(deviceId: string, signal?: AbortSignal): Promise<import("./features/onboarding/automaticRenewalTypes").AutomaticRenewalReview> {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(deviceId) || /^0{8}-0{4}-0{4}-0{4}-0{12}$/.test(deviceId)) throw new Error("Invalid existing device identity.");
+  return companyDeviceRequest(`/v1/onboarding/company/device/automatic-renewal/review?${new URLSearchParams({ device_id: deviceId })}`, signal);
+}
+export async function setAutomaticRenewalConsent(request: import("./features/onboarding/automaticRenewalTypes").AutomaticRenewalConsent, signal?: AbortSignal): Promise<import("./features/onboarding/automaticRenewalTypes").AutomaticRenewalReview> {
+  return companyDeviceRequest("/v1/onboarding/company/device/automatic-renewal/consent", signal, request);
 }
 
 export class CompanyAgentRequestError extends Error {

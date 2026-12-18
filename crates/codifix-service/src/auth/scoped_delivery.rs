@@ -17,7 +17,7 @@ use std::collections::BTreeMap;
 use uuid::Uuid;
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 fn changed() -> ApiError {
     ApiError::status_message(
@@ -524,10 +524,16 @@ pub(super) async fn snapshot_for(
         };
         sqlx::query("INSERT INTO onboarding_delegated_snapshot_requests(company_id,device_id,nonce,approval_id,request_json) VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING")
             .bind(current.scope.company).bind(current.device).bind(request.nonce).bind(id).bind(json!(bound)).execute(&mut *tx).await.map_err(ApiError::sql)?;
-        let saved: Value = sqlx::query_scalar("SELECT request_json FROM onboarding_delegated_snapshot_requests WHERE company_id=$1 AND device_id=$2 AND nonce=$3")
+        let (saved_id, saved): (Uuid, SqlJson<OwnerDeviceSnapshotRequest>) = sqlx::query_as("SELECT approval_id,request_json FROM onboarding_delegated_snapshot_requests WHERE company_id=$1 AND device_id=$2 AND nonce=$3")
             .bind(current.scope.company).bind(current.device).bind(request.nonce).fetch_one(&mut *tx).await.map_err(ApiError::sql)?;
-        if saved != json!(bound) {
+        if saved_id != saved.0.approval_id || saved.0.snapshot != request {
             return Err(changed());
+        }
+        if saved_id != id {
+            let (live, _) =
+                super::company_device_delivery::approved(&state, &mut tx, &actor, id).await?;
+            super::company_device_delivery::historical_same_authority(&mut tx, &live, saved_id)
+                .await?;
         }
     } else {
         sqlx::query("INSERT INTO onboarding_owner_snapshot_requests(device_id,nonce,project_id,request) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING")

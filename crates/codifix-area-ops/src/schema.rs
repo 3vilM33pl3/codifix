@@ -9,9 +9,9 @@ use sqlx::{
 };
 use std::{borrow::Cow, path::PathBuf, time::Duration};
 
-// Explicitly reviewed through the Codifix 3.1 agency upgrades migration. Never
+// Explicitly reviewed through company-device automatic renewal (0108). Never
 // derive this from the current directory: new SQL requires a fresh-schema review.
-const HEAD: i64 = 106;
+const HEAD: i64 = 108;
 // Same compatibility rule as codifix-service::runtime and codifix-test-support. Preserve
 // the applied checksum; migration 16 removes the obsolete dimensionless index.
 const VECTOR_COMPAT: &str = r#"
@@ -309,8 +309,8 @@ mod tests {
         let original = sqlx::migrate!("../../migrations");
         let compatible = migrations();
         let plan = describe(&compatible).unwrap();
-        assert_eq!(plan.migration_head, 106);
-        assert_eq!(plan.migrations, 104);
+        assert_eq!(plan.migration_head, 108);
+        assert_eq!(plan.migrations, 106);
         assert!(!plan.creates_credentials && !plan.starts_services);
         for (original, actual) in original.iter().zip(compatible.iter()) {
             assert_eq!(original.checksum, actual.checksum);

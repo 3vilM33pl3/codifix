@@ -45,7 +45,7 @@ function AdminDevicesPanel({ readOnly }: { readOnly: boolean }) {
       <thead><tr><th>Device</th><th>Principal</th><th>Platform</th><th>Last seen</th><th>Credential</th><th>Health</th><th /></tr></thead>
       <tbody>{devices.map((device) => <tr key={device.id}><td>{device.name}<br /><code>{device.id}</code></td><td><code>{device.principal_id}</code></td><td>{device.platform}</td>
         <td>{device.last_seen_at ?? "never observed"}</td><td>{device.revoked_at ? "revoked" : "not revoked"}</td><td>unknown</td>
-        <td><button type="button" disabled={readOnly || loading || busy || Boolean(device.revoked_at)} onClick={() => setSelected(device)}>Review revoke {device.name}</button></td></tr>)}</tbody>
+        <td><a href={`/?company_device_auto_renewal=${encodeURIComponent(device.id)}`}>Manage automatic renewal for {device.name}</a><br /><button type="button" disabled={readOnly || loading || busy || Boolean(device.revoked_at)} onClick={() => setSelected(device)}>Review revoke {device.name}</button></td></tr>)}</tbody>
     </table></div>{!loading && !devices.length ? <p>No enrolled devices. This does not establish device health.</p> : null}</section>
     {selected ? <section className="panel" aria-label="Device revocation review"><h3>Revoke device credential</h3><p>{selected.name} · {selected.id} · principal {selected.principal_id}</p>
       <button type="button" disabled={readOnly || loading || busy} onClick={() => void revoke()}>Confirm device revocation</button>

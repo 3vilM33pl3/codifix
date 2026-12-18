@@ -3,7 +3,7 @@
 //! attests device identity; it never substitutes for permission to curate.
 use super::{
     AuthenticatedPrincipal,
-    company_device_delivery::{approved, digest},
+    company_device_delivery::{approved, digest, historical_same_authority},
 };
 use crate::{ApiError, AppState};
 use axum::{
@@ -196,7 +196,9 @@ pub(crate) async fn submit(
     .await
     .map_err(ApiError::sql)?;
     if let Some((original_approval, existing)) = existing {
-        if original_approval != request.approval_id
+        historical_same_authority(&mut tx, &approval, original_approval).await?;
+        if existing.0.operation_id != input.operation_id
+            || existing.0.local_memory_id != input.local_memory_id
             || existing.0.request_sha256 != hash
             || existing.0.binding != *binding
             || existing.0.human_principal_id != approval.human_principal_id
@@ -312,10 +314,23 @@ pub(crate) async fn status(
 ) -> Result<Json<Option<DeviceContributionReceipt>>, ApiError> {
     let mut tx = state.pool()?.begin().await.map_err(ApiError::sql)?;
     let (approval, _) = authorize(&state, &mut tx, &actor, request.approval_id).await?;
-    let receipt:Option<SqlJson<DeviceContributionReceipt>>=sqlx::query_scalar("SELECT receipt_json FROM device_curated_contribution_receipts WHERE operation_id=$1 AND approval_id=$2 AND device_id=$3 AND project_id=$4 AND human_principal_id=$5")
-        .bind(request.operation_id).bind(request.approval_id).bind(approval.request.device_id).bind(approval.request.project_id).bind(approval.human_principal_id).fetch_optional(&mut *tx).await.map_err(ApiError::sql)?;
+    let receipt: Option<(Uuid, SqlJson<DeviceContributionReceipt>)> = sqlx::query_as(
+        "SELECT approval_id,receipt_json FROM device_curated_contribution_receipts WHERE operation_id=$1 AND device_id=$2 AND project_id=$3 AND human_principal_id=$4"
+    ).bind(request.operation_id).bind(approval.request.device_id).bind(approval.request.project_id)
+        .bind(approval.human_principal_id).fetch_optional(&mut *tx).await.map_err(ApiError::sql)?;
+    if let Some((historical_id, saved)) = &receipt {
+        historical_same_authority(&mut tx, &approval, *historical_id).await?;
+        if saved.0.operation_id != request.operation_id
+            || saved.0.binding.device_id != approval.request.device_id
+            || saved.0.binding.scope.project_id != approval.request.project_id
+            || saved.0.human_principal_id != approval.human_principal_id
+        {
+            return Err(changed());
+        }
+    }
+    authorize(&state, &mut tx, &actor, request.approval_id).await?;
     tx.commit().await.map_err(ApiError::sql)?;
-    Ok(Json(receipt.map(|r| r.0)))
+    Ok(Json(receipt.map(|(_, r)| r.0)))
 }
 
 pub(crate) async fn owner_resolution(
@@ -325,9 +340,21 @@ pub(crate) async fn owner_resolution(
 ) -> Result<Json<Option<DeviceContributionStatus>>, ApiError> {
     let mut tx = state.pool()?.begin().await.map_err(ApiError::sql)?;
     let (approval, _) = authorize(&state, &mut tx, &actor, request.approval_id).await?;
-    let receipt:Option<SqlJson<DeviceContributionReceipt>>=sqlx::query_scalar("SELECT receipt_json FROM device_curated_contribution_receipts WHERE operation_id=$1 AND approval_id=$2 AND device_id=$3 AND project_id=$4 AND human_principal_id=$5")
-        .bind(request.operation_id).bind(request.approval_id).bind(approval.request.device_id).bind(approval.request.project_id).bind(approval.human_principal_id).fetch_optional(&mut *tx).await.map_err(ApiError::sql)?;
-    let result = if let Some(receipt) = receipt {
+    let receipt: Option<(Uuid, SqlJson<DeviceContributionReceipt>)> = sqlx::query_as(
+        "SELECT approval_id,receipt_json FROM device_curated_contribution_receipts WHERE operation_id=$1 AND device_id=$2 AND project_id=$3 AND human_principal_id=$4"
+    ).bind(request.operation_id).bind(approval.request.device_id).bind(approval.request.project_id)
+        .bind(approval.human_principal_id).fetch_optional(&mut *tx).await.map_err(ApiError::sql)?;
+    if let Some((historical_id, saved)) = &receipt {
+        historical_same_authority(&mut tx, &approval, *historical_id).await?;
+        if saved.0.operation_id != request.operation_id
+            || saved.0.binding.device_id != approval.request.device_id
+            || saved.0.binding.scope.project_id != approval.request.project_id
+            || saved.0.human_principal_id != approval.human_principal_id
+        {
+            return Err(changed());
+        }
+    }
+    let result = if let Some((_, receipt)) = receipt {
         let resolution:Option<SqlJson<DeviceContributionResolution>>=sqlx::query_scalar("SELECT resolution_json FROM device_curated_contribution_resolutions WHERE operation_id=$1").bind(request.operation_id).fetch_optional(&mut *tx).await.map_err(ApiError::sql)?;
         Some(DeviceContributionStatus {
             receipt: receipt.0,
@@ -336,6 +363,7 @@ pub(crate) async fn owner_resolution(
     } else {
         None
     };
+    authorize(&state, &mut tx, &actor, request.approval_id).await?;
     tx.commit().await.map_err(ApiError::sql)?;
     Ok(Json(result))
 }

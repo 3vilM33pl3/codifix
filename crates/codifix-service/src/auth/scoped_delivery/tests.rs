@@ -16,7 +16,7 @@ async fn company_device_uses_signed_scoped_feed_without_owner_device_or_bearer()
     let Some(mut f) = DeliveryFixture::new(119).await else {
         return;
     };
-    let (delegate, approval) =
+    let (delegate, mut approval) =
         super::super::company_device_delivery::tests::setup(&mut f.base).await;
     // Existing per-project registration belongs to the approved company scope.
     f.base
@@ -28,6 +28,7 @@ async fn company_device_uses_signed_scoped_feed_without_owner_device_or_bearer()
         .unwrap()
         .company_id = approval.company_id;
     f.share().await;
+    approval.expires_at = chrono::Utc::now() + chrono::Duration::seconds(5);
     let Json(receipt) = super::super::company_device_delivery::approve(
         State(f.base.state.clone()),
         Extension(delegate.clone()),
@@ -46,7 +47,7 @@ async fn company_device_uses_signed_scoped_feed_without_owner_device_or_bearer()
     .unwrap();
     assert_eq!(subscription.device, approval.device_id);
     assert_eq!(subscription.scope.company, approval.company_id);
-    let request = OwnerDeviceSnapshotRequest {
+    let mut request = OwnerDeviceSnapshotRequest {
         approval_id: approval.operation_id,
         snapshot: OnboardingProjectSnapshotRequest {
             nonce: Uuid::new_v4(),
@@ -105,6 +106,76 @@ async fn company_device_uses_signed_scoped_feed_without_owner_device_or_bearer()
     )
     .unwrap();
     assert_eq!(replay.claims.page.entries, page.claims.page.entries);
+    // A lost page reply must remain replayable after the original lease has
+    // expired and a fresh equivalent owner grant uses another operation UUID.
+    let original_id = request.approval_id;
+    let mut renewed = approval.clone();
+    renewed.operation_id = Uuid::new_v4();
+    renewed.expires_at = chrono::Utc::now() + chrono::Duration::days(1);
+    let _ = super::super::company_device_delivery::approve(
+        State(f.base.state.clone()),
+        Extension(delegate.clone()),
+        Json(renewed.clone()),
+    )
+    .await
+    .unwrap();
+    tokio::time::sleep(
+        (approval.expires_at - chrono::Utc::now())
+            .to_std()
+            .unwrap_or_default()
+            + std::time::Duration::from_millis(20),
+    )
+    .await;
+    assert!(
+        super::super::company_device_delivery::snapshot(
+            State(f.base.state.clone()),
+            Extension(delegate.clone()),
+            Json(request.clone())
+        )
+        .await
+        .is_err()
+    );
+    request.approval_id = renewed.operation_id;
+    let renewed_response = super::super::company_device_delivery::snapshot(
+        State(f.base.state.clone()),
+        Extension(delegate.clone()),
+        Json(request.clone()),
+    )
+    .await
+    .unwrap();
+    let renewed_page: SignedProjectPage = serde_json::from_slice(
+        &axum::body::to_bytes(renewed_response.into_body(), 4 * 1024 * 1024)
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(renewed_page.claims.page.request, page.claims.page.request);
+    assert_eq!(renewed_page.claims.page.entries, page.claims.page.entries);
+    let saved:(Uuid,serde_json::Value)=sqlx::query_as("SELECT approval_id,request_json FROM onboarding_delegated_snapshot_requests WHERE company_id=$1 AND device_id=$2 AND nonce=$3")
+        .bind(approval.company_id).bind(approval.device_id).bind(request.snapshot.nonce).fetch_one(&f.base.db.pool).await.unwrap();
+    assert_eq!(saved.0, original_id);
+    assert_eq!(saved.1["approval_id"], json!(original_id));
+    let mut different = renewed.clone();
+    different.operation_id = Uuid::new_v4();
+    different.credential_sha256 = "f".repeat(64);
+    let _ = super::super::company_device_delivery::approve(
+        State(f.base.state.clone()),
+        Extension(delegate.clone()),
+        Json(different.clone()),
+    )
+    .await
+    .unwrap();
+    let mut wrong = request.clone();
+    wrong.approval_id = different.operation_id;
+    assert!(
+        super::super::company_device_delivery::snapshot(
+            State(f.base.state.clone()),
+            Extension(delegate.clone()),
+            Json(wrong)
+        )
+        .await
+        .is_err()
+    );
     let mut changed = request.clone();
     changed.snapshot.limit = 1;
     assert!(
@@ -303,15 +374,15 @@ async fn page(
     }
     Json(signed).into_response()
 }
-struct DeliveryFixture {
-    base: super::super::device::tests::Fixture,
+pub(crate) struct DeliveryFixture {
+    pub(crate) base: super::super::device::tests::Fixture,
     fake: FakeGateway,
     sync: InstanceSync,
     device: AuthenticatedPrincipal,
     server: tokio::task::JoinHandle<()>,
 }
 impl DeliveryFixture {
-    async fn new(n: u8) -> Option<Self> {
+    pub(crate) async fn new(n: u8) -> Option<Self> {
         let mut base = super::super::device::tests::fixture().await?;
         let (_, token, _) = super::super::device::tests::enroll(&base, n, AuthRole::Writer).await;
         let device =
@@ -415,7 +486,7 @@ impl DeliveryFixture {
         .await
         .expect("SQL locks must not span gateway HTTP")
     }
-    async fn share(&self) -> Uuid {
+    pub(crate) async fn share(&self) -> Uuid {
         let pool = &self.base.db.pool;
         sqlx::query("UPDATE auth_project_memberships SET role='operator' WHERE id=$1")
             .bind(self.base.membership)
@@ -510,7 +581,7 @@ impl DeliveryFixture {
             .unwrap();
         canonical
     }
-    async fn close(self) {
+    pub(crate) async fn close(self) {
         self.server.abort();
         self.base.db.cleanup().await.unwrap();
     }

@@ -122,6 +122,205 @@ fn logout_args(origin: &CompanyOrigin) -> LogoutArgs {
     }
 }
 
+fn renew_args(origin: &CompanyOrigin) -> RenewArgs {
+    RenewArgs {
+        company: CompanyArgs {
+            company: origin.0.clone(),
+            allow_loopback: true,
+        },
+        no_browser: true,
+        new_request: false,
+    }
+}
+
+#[tokio::test]
+async fn renewal_lost_start_resumes_exact_challenge_without_rewriting_enrollment() {
+    let (origin, requests, task) =
+        server(vec![(0, String::new(), None), (0, String::new(), None)]).await;
+    let store = FakeStore::default();
+    let mut record = credentials::load_or_create(&store, &origin, "Test Mac").unwrap();
+    record.approved = true;
+    credentials::save(&store, &origin, &record).unwrap();
+    let original = store.items.borrow().clone();
+    for _ in 0..2 {
+        let error = renewal::run(&renew_args(&origin), &store)
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(!error.contains(&record.credential));
+        assert!(!error.contains(&record.poll_secret));
+    }
+    task.await.unwrap();
+    let requests = requests.lock().unwrap();
+    let first = body(&requests[0]);
+    assert_eq!(first, body(&requests[1]));
+    assert_eq!(first["device_id"], record.device_id.to_string());
+    assert_eq!(
+        first["enrollment_request_id"],
+        record.request_id.to_string()
+    );
+    assert_ne!(first["renewal_id"], record.request_id.to_string());
+    assert!(first.get("poll_secret").is_none());
+    assert!(first.get("credential").is_none());
+    assert!(
+        String::from_utf8_lossy(&requests[0])
+            .starts_with("POST /v1/onboarding/company/device/renewal/start ")
+    );
+    for (key, value) in original {
+        assert_eq!(store.items.borrow().get(&key), Some(&value));
+    }
+    let pending = store
+        .get(
+            &credentials::service(&origin),
+            &format!("renewal:{}", record.device_id),
+        )
+        .unwrap();
+    assert!(pending.is_some());
+}
+
+#[tokio::test]
+async fn renewal_refuses_pending_logout_without_touching_credentials() {
+    let origin = CompanyOrigin::parse("https://company.example", false).unwrap();
+    let store = FakeStore::default();
+    let mut record = credentials::load_or_create(&store, &origin, "Test Mac").unwrap();
+    record.approved = true;
+    record.pending_logout = true;
+    credentials::save(&store, &origin, &record).unwrap();
+    let original = store.items.borrow().clone();
+    assert!(renewal::run(&renew_args(&origin), &store).await.is_err());
+    assert_eq!(*store.items.borrow(), original);
+}
+
+#[tokio::test]
+async fn renewal_new_request_cannot_replace_pending_or_uncertain_challenge() {
+    let (origin, requests, task) = server(vec![
+        (0, String::new(), None),
+        (
+            200,
+            serde_json::json!({"status":"pending"}).to_string(),
+            None,
+        ),
+    ])
+    .await;
+    let store = FakeStore::default();
+    let mut record = credentials::load_or_create(&store, &origin, "Test Mac").unwrap();
+    record.approved = true;
+    credentials::save(&store, &origin, &record).unwrap();
+    assert!(renewal::run(&renew_args(&origin), &store).await.is_err());
+    let original = store.items.borrow().clone();
+    let mut args = renew_args(&origin);
+    args.new_request = true;
+    assert!(
+        renewal::run(&args, &store)
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("not confirmed expired or denied")
+    );
+    assert_eq!(*store.items.borrow(), original);
+    task.await.unwrap();
+    assert!(
+        String::from_utf8_lossy(&requests.lock().unwrap()[1])
+            .starts_with("POST /v1/onboarding/company/device/renewal/poll ")
+    );
+}
+
+#[tokio::test]
+async fn successful_renewal_preserves_original_enrollment_bytes_and_removes_only_challenge() {
+    successful_renewal_round_trip("2099-01-01T00:00:00Z", false).await;
+}
+
+#[tokio::test]
+async fn approved_renewal_resumes_after_challenge_deadline_without_replacing_device() {
+    successful_renewal_round_trip("2020-01-01T00:00:00Z", false).await;
+}
+
+#[tokio::test]
+async fn duplicate_renewal_receipt_cannot_hide_an_omitted_project() {
+    successful_renewal_round_trip("2099-01-01T00:00:00Z", true).await;
+}
+
+async fn successful_renewal_round_trip(expires_at: &str, duplicate_receipt: bool) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let origin =
+        CompanyOrigin::parse(&format!("http://{}", listener.local_addr().unwrap()), true).unwrap();
+    let store = FakeStore::default();
+    let mut record = credentials::load_or_create(&store, &origin, "Test Mac").unwrap();
+    record.approved = true;
+    credentials::save(&store, &origin, &record).unwrap();
+    let original = store.items.borrow().clone();
+    let device = record.device_id;
+    let expires_at = expires_at.to_string();
+    let approval_url = format!(
+        "{}&company_device=1&company_renewal=1",
+        transport::approval_url(&origin, "ABCD-1234").unwrap()
+    );
+    let manifest = serde_json::json!({"project_id":Uuid::new_v4(),"project":"test","area":"workshop",
+        "owner_instance_id":Uuid::new_v4(),"repository_url":"https://example.test/project.git",
+        "default_branch":"main","offline_allowed":true,"tools":[],"destinations":[],
+        "revision":1,"reviewed_by":Uuid::new_v4(),"reviewed_at":"2026-12-01T00:00:00Z"});
+    let mut second = manifest.clone();
+    second["project_id"] = serde_json::json!(Uuid::new_v4());
+    second["project"] = serde_json::json!("other");
+    let task = tokio::spawn(async move {
+        for step in 0..3 {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut raw = Vec::new();
+            loop {
+                let mut chunk = [0u8; 4096];
+                let n = socket.read(&mut chunk).await.unwrap();
+                raw.extend_from_slice(&chunk[..n]);
+                if let Some(end) = raw.windows(4).position(|w| w == b"\r\n\r\n") {
+                    let length = String::from_utf8_lossy(&raw[..end])
+                        .lines()
+                        .find_map(|l| {
+                            l.to_lowercase()
+                                .strip_prefix("content-length: ")
+                                .and_then(|s| s.parse::<usize>().ok())
+                        })
+                        .unwrap_or(0);
+                    if raw.len() >= end + 4 + length {
+                        break;
+                    }
+                }
+                assert_ne!(n, 0);
+            }
+            let response = match step {
+                0 => serde_json::json!({"request_id":body(&raw)["renewal_id"],"user_code":"ABCD-1234","expires_at":expires_at,"poll_interval_seconds":2,"verification_uri_complete":approval_url}),
+                1 => {
+                    let mut grants = vec![serde_json::json!({"manifest":manifest,"role":"reader"})];
+                    if duplicate_receipt { grants.push(grants[0].clone()); }
+                    serde_json::json!({"status":"approved","device_id":device,"principal_id":Uuid::new_v4(),"projects":grants})
+                },
+                _ => {
+                    let mut projects = vec![serde_json::json!({"manifest":manifest,"allowed_roles":["reader"],"offline_available":true,"curated_contributions_allowed":true})];
+                    if duplicate_receipt { projects.push(serde_json::json!({"manifest":second,"allowed_roles":["reader"],"offline_available":true,"curated_contributions_allowed":true})); }
+                    serde_json::json!({"schema_version":1,"projects":projects})
+                },
+            }.to_string();
+            socket.write_all(format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{response}",response.len()).as_bytes()).await.unwrap();
+        }
+    });
+    let result = renewal::run(&renew_args(&origin), &store).await;
+    if duplicate_receipt {
+        assert!(
+            result
+                .unwrap_err()
+                .to_string()
+                .contains("differs from current exact project inventory")
+        );
+    } else {
+        result.unwrap();
+    }
+    task.await.unwrap();
+    for (key, value) in &original {
+        assert_eq!(store.items.borrow().get(key), Some(value));
+    }
+    if !duplicate_receipt {
+        assert_eq!(*store.items.borrow(), original);
+    }
+}
+
 #[test]
 fn origin_rejects_endpoint_credentials_and_implicit_insecure_targets() {
     for invalid in [

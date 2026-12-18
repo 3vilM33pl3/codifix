@@ -253,6 +253,109 @@ impl CompanyFixture {
 }
 
 #[tokio::test]
+async fn snapshot_nonce_survives_equivalent_lease_renewal_without_changing_its_request() {
+    let Some(f) = CompanyFixture::new(135).await else {
+        return;
+    };
+    let request = OnboardingProjectSnapshotRequest {
+        nonce: Uuid::new_v4(),
+        after: 0,
+        through: None,
+        limit: 32,
+    };
+    // The owner committed this request; treat its reply as lost by the laptop.
+    let response = f
+        .http("POST", &f.path("snapshot"), Some(json!(request)))
+        .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let first: SignedProjectPage = serde_json::from_slice(
+        &axum::body::to_bytes(response.into_body(), 4 * 1024 * 1024)
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    let (enrollment, device): (Uuid,Uuid) = sqlx::query_as(
+        "SELECT r.request_id,d.id FROM onboarding_devices d JOIN onboarding_device_requests r ON r.device_id=d.id WHERE d.machine_principal_id=$1",
+    ).bind(f.actor.id).fetch_one(&f.company.db.pool).await.unwrap();
+    let before: serde_json::Value = sqlx::query_scalar(
+        "SELECT request_json FROM onboarding_company_device_delivery_requests WHERE device_id=$1 AND nonce=$2",
+    ).bind(device).bind(request.nonce).fetch_one(&f.company.db.pool).await.unwrap();
+    let mut headers = axum::http::HeaderMap::new();
+    headers.insert(
+        header::AUTHORIZATION,
+        format!("Bearer {}", f.credential).parse().unwrap(),
+    );
+    let poll = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
+    let hash = crate::auth::hash_secret(&poll)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    let Json(started) = crate::auth::company_devices::renewal::start(
+        State(f.company.state.clone()),
+        ConnectInfo(SocketAddr::from((Ipv4Addr::new(192, 0, 3, 135), 4242))),
+        headers,
+        Json(codifix_record::CompanyDeviceRenewalStartRequest {
+            enrollment_request_id: enrollment,
+            renewal_id: Uuid::new_v4(),
+            device_id: device,
+            poll_sha256: hash,
+        }),
+    )
+    .await
+    .unwrap();
+    let mut decision = f.approval.clone();
+    decision.user_code = started.user_code;
+    let Json(renewed) = crate::auth::company_devices::renewal::approve(
+        State(f.company.state.clone()),
+        Extension(f.company.human.clone()),
+        Json(decision),
+    )
+    .await
+    .unwrap();
+    assert_eq!(renewed.status, "approved");
+    let response = f
+        .http("POST", &f.path("snapshot"), Some(json!(request)))
+        .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let replay: SignedProjectPage = serde_json::from_slice(
+        &axum::body::to_bytes(response.into_body(), 4 * 1024 * 1024)
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(replay.claims.page.request, first.claims.page.request);
+    assert_eq!(replay.claims.page.entries, first.claims.page.entries);
+    let after: serde_json::Value = sqlx::query_scalar(
+        "SELECT request_json FROM onboarding_company_device_delivery_requests WHERE device_id=$1 AND nonce=$2",
+    ).bind(device).bind(request.nonce).fetch_one(&f.company.db.pool).await.unwrap();
+    assert_eq!(
+        before, after,
+        "original request evidence must remain immutable"
+    );
+    let mut changed = request.clone();
+    changed.limit = 1;
+    assert_eq!(
+        f.http("POST", &f.path("snapshot"), Some(json!(changed)))
+            .await
+            .status(),
+        StatusCode::CONFLICT
+    );
+    // Current authorization is still mandatory even when the old bytes exist.
+    sqlx::query("UPDATE auth_principals SET disabled_at=clock_timestamp() WHERE id=$1")
+        .bind(f.company.human.id)
+        .execute(&f.company.db.pool)
+        .await
+        .unwrap();
+    assert!(matches!(
+        f.http("POST", &f.path("snapshot"), Some(json!(request)))
+            .await
+            .status(),
+        StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN
+    ));
+    f.close().await;
+}
+
+#[tokio::test]
 async fn company_private_replica_delivers_unpublished_curated_rows_and_rechecks_access() {
     use codifix_federation::device_replica::DeviceReplicaRequest;
     use codifix_federation_runtime::SignedDeviceReplicaPage;

@@ -41,3 +41,40 @@ pub struct CompanyDeviceApproveRequest {
     pub confirmed: bool,
     pub projects: Vec<CompanyDeviceSelection>,
 }
+
+/// Same credential and device; a fresh browser ceremony grants time only.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CompanyDeviceRenewalStartRequest {
+    pub enrollment_request_id: Uuid,
+    pub renewal_id: Uuid,
+    pub device_id: Uuid,
+    pub poll_sha256: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CompanyDeviceAutomaticRenewalConsentRequest {
+    pub device_id: Uuid,
+    pub scope_sha256: String,
+    pub enabled: bool,
+    pub confirmed: bool,
+    pub expected_consent_id: Option<Uuid>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CompanyDeviceAutomaticRenewalReview {
+    pub device_id: Uuid,
+    pub name: String,
+    pub company_id: Uuid,
+    pub scope_sha256: String,
+    pub projects: Vec<OwnerDeviceCatalogProject>,
+    pub grant_until: DateTime<Utc>,
+    pub enabled: bool,
+    pub consent_id: Option<Uuid>,
+    pub next_due: Option<DateTime<Utc>>,
+    pub last_checked_at: Option<DateTime<Utc>>,
+    pub last_error: Option<String>,
+    pub eligible: bool,
+    pub observed_at: DateTime<Utc>,
+}

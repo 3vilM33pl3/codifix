@@ -3,6 +3,7 @@
 mod agents;
 mod credentials;
 mod project_picker;
+mod renewal;
 mod replica;
 #[cfg(test)]
 mod tests;
@@ -42,6 +43,21 @@ pub(super) struct LoginArgs {
     /// Print the public approval URL without opening a browser.
     #[arg(long)]
     pub(super) no_browser: bool,
+}
+
+#[derive(Debug, Args)]
+#[command(
+    after_help = "Agent notes:\nRenews the existing device and exact project grants through fresh human browser approval. Retains Keychain enrollment, profiles, subscription identity and queued uploads. Never revives revoked devices."
+)]
+pub(super) struct RenewArgs {
+    #[command(flatten)]
+    pub(super) company: CompanyArgs,
+    /// Print the public approval URL without opening a browser.
+    #[arg(long)]
+    pub(super) no_browser: bool,
+    /// Start a new challenge after an expired or denied attempt, retaining the device.
+    #[arg(long)]
+    pub(super) new_request: bool,
 }
 
 #[derive(Debug, Args)]
@@ -158,6 +174,7 @@ pub(super) async fn handle_command(command: &Command) -> Result<bool> {
             AuthCommand::Login(args) => {
                 login(args, &store).await?;
             }
+            AuthCommand::Renew(args) => renewal::run(args, &store).await?,
             AuthCommand::Logout(args) => {
                 logout(args, &store).await?;
             }

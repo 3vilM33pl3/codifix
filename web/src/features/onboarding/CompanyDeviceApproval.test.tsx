@@ -1,11 +1,11 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { approveCompanyDevice, approveDevice, companyDeviceReview, deviceReview, getAuthMe } from "../../api";
+import { approveCompanyDevice, approveCompanyDeviceRenewal, approveDevice, companyDeviceReview, companyDeviceRenewalReview, deviceReview, getAuthMe } from "../../api";
 import type { AuthMeResponse } from "../../types";
 import { DeviceApprovalPage } from "./DeviceApprovalPage";
 import type { CompanyDeviceReview } from "./types";
 vi.mock("../../api", async original => ({ authLoginUrl: (await original<typeof import("../../api")>()).authLoginUrl,
-  approveCompanyDevice: vi.fn(), companyDeviceReview: vi.fn(), approveDevice: vi.fn(), deviceReview: vi.fn(), getAuthMe: vi.fn() }));
+  approveCompanyDevice: vi.fn(), approveCompanyDeviceRenewal: vi.fn(), companyDeviceReview: vi.fn(), companyDeviceRenewalReview: vi.fn(), approveDevice: vi.fn(), deviceReview: vi.fn(), getAuthMe: vi.fn() }));
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const human: AuthMeResponse = { authenticated: true, mode: "multi_user", read_only: false, principal: { id: id(1), display_name: "Ada", kind: "human_oidc", groups: [], projects: [] } };
 const manifest = { project_id: id(2), project: "same-name", area: "workshop" as const, owner_instance_id: id(3), repository_url: "https://repo.example/project", default_branch: "reviewed-branch", offline_allowed: true,
@@ -20,6 +20,7 @@ beforeEach(() => {
   vi.mocked(getAuthMe).mockReset().mockResolvedValue(human); vi.mocked(companyDeviceReview).mockReset().mockResolvedValue(review);
   vi.mocked(approveCompanyDevice).mockReset().mockResolvedValue({ status: "approved", device_id: review.device_id, principal_id: id(11), projects: [{ manifest, role: "reader" }] });
   vi.mocked(deviceReview).mockReset(); vi.mocked(approveDevice).mockReset();
+  vi.mocked(companyDeviceRenewalReview).mockReset(); vi.mocked(approveCompanyDeviceRenewal).mockReset();
 });
 async function inspect() {
   render(<DeviceApprovalPage initialCode="ABCD-1234" initialMode="company" />);
@@ -133,4 +134,49 @@ it("expired challenges and malformed reviewed digests cannot produce confirmed s
   render(<DeviceApprovalPage initialCode="ABCD-1234" initialMode="company" />); await screen.findByText("Approving as Ada.");
   fireEvent.click(screen.getByText("Review company device request")); expect(await screen.findByRole("alert")).toHaveTextContent("manifest digest invalid");
   expect(approveCompanyDevice).not.toHaveBeenCalled();
+});
+
+it("requires every original project and upload permission for same-device renewal", async () => {
+  const renewalReview = { ...review, projects: [{ ...first, project: { ...first.project, curated_contributions_allowed: true }, curated_contributions_available: true }, second] };
+  vi.mocked(companyDeviceRenewalReview).mockResolvedValue(renewalReview);
+  vi.mocked(approveCompanyDeviceRenewal).mockResolvedValue({ status: "approved", device_id: review.device_id, principal_id: id(11), projects: [{ manifest, role: "reader" }, { manifest: second.project.manifest, role: "reader" }] });
+  render(<DeviceApprovalPage initialCode="ABCD-1234" initialMode="renewal" />);
+  await screen.findByText("Approving as Ada."); fireEvent.click(screen.getByText("Review device renewal"));
+  await screen.findByRole("heading", { name: "Device identity" });
+  fireEvent.click(screen.getByLabelText(check())); fireEvent.click(screen.getByText("Review selected company access"));
+  expect(screen.getByRole("alert")).toHaveTextContent("every existing project");
+  fireEvent.click(screen.getByLabelText(check(id(7)))); fireEvent.click(screen.getByText("Review selected company access"));
+  expect(screen.getByRole("alert")).toHaveTextContent("every existing project");
+  fireEvent.click(screen.getByLabelText(`Allow curated uploads for ${manifest.project_id}`)); fireEvent.click(screen.getByText("Review selected company access"));
+  fireEvent.click(screen.getByLabelText(consent)); fireEvent.click(screen.getByText("Renew existing device access"));
+  await screen.findByRole("heading", { name: "Company device renewal recorded" });
+  expect(companyDeviceRenewalReview).toHaveBeenCalledWith("ABCD-1234", expect.any(AbortSignal));
+  const sent = vi.mocked(approveCompanyDeviceRenewal).mock.calls.at(-1)![0];
+  expect(sent.projects).toHaveLength(2); expect(sent.projects[0].contribution_confirmed).toBe(true);
+  expect(sent.projects[1].contribution_confirmed).toBeUndefined();
+  expect(approveCompanyDevice).not.toHaveBeenCalled(); expect(deviceReview).not.toHaveBeenCalled();
+});
+
+it("does not offer a new upload permission while renewing a download-only project", async () => {
+  vi.mocked(companyDeviceRenewalReview).mockResolvedValue({ ...review, projects: [{ ...first, curated_contributions_available: true }] });
+  render(<DeviceApprovalPage initialCode="ABCD-1234" initialMode="renewal" />);
+  await screen.findByText("Approving as Ada."); fireEvent.click(screen.getByText("Review device renewal"));
+  await screen.findByRole("heading", { name: "Device identity" });
+  expect(screen.queryByLabelText(`Allow curated uploads for ${manifest.project_id}`)).toBeNull();
+});
+
+it("retries uncertain renewal with identical scope without enrollment fallback", async () => {
+  vi.mocked(companyDeviceRenewalReview).mockResolvedValue({ ...review, projects: [first] });
+  vi.mocked(approveCompanyDeviceRenewal).mockRejectedValueOnce(new Error("Uncertain owner confirmation"))
+    .mockResolvedValueOnce({ status: "approved", device_id: review.device_id, principal_id: id(11), projects: [{ manifest, role: "reader" }] });
+  render(<DeviceApprovalPage initialCode="ABCD-1234" initialMode="renewal" />);
+  await screen.findByText("Approving as Ada."); fireEvent.click(screen.getByText("Review device renewal"));
+  await screen.findByRole("heading", { name: "Device identity" }); freeze();
+  fireEvent.click(screen.getByLabelText(consent)); fireEvent.click(screen.getByText("Renew existing device access"));
+  await screen.findByRole("alert");
+  expect(screen.getByText("Change company selection")).toBeDisabled();
+  const firstAttempt = vi.mocked(approveCompanyDeviceRenewal).mock.calls[0][0];
+  await submit(); await screen.findByRole("heading", { name: "Company device renewal recorded" });
+  expect(vi.mocked(approveCompanyDeviceRenewal).mock.calls[1][0]).toEqual(firstAttempt);
+  expect(companyDeviceRenewalReview).toHaveBeenCalledOnce(); expect(approveCompanyDevice).not.toHaveBeenCalled();
 });
