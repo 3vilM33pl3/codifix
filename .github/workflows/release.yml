@@ -8,6 +8,10 @@ on:
         type: string
         required: true
         default: 3.1.0
+      expected_sha:
+        description: Full approved commit SHA (required when publishing)
+        type: string
+        required: false
       publish:
         description: Publish the verified release (otherwise build candidate only)
         type: boolean
@@ -35,6 +39,15 @@ jobs:
     outputs:
       version: ${{ steps.contract.outputs.version }}
     steps:
+      - name: Check approved source before building
+        if: github.event_name == 'workflow_dispatch' && inputs.publish
+        env:
+          APPROVED_SHA: ${{ inputs.expected_sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF" == refs/heads/main || "$GITHUB_REF" == refs/heads/release/* ]] || exit 1
+          [[ "$APPROVED_SHA" =~ ^[0-9a-f]{40}$ && "$APPROVED_SHA" == "$GITHUB_SHA" ]] || exit 1
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
@@ -491,6 +504,14 @@ jobs:
           VERSION: ${{ needs.contract.outputs.version }}
         run: |
           set -euo pipefail
+          check_source() {
+            if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+              local head
+              head="$(git ls-remote --exit-code --refs origin "$GITHUB_REF")"
+              [[ "$head" == "$GITHUB_SHA"$'\t'"$GITHUB_REF" ]] || exit 1
+            fi
+          }
+          check_source
           tag="v$VERSION"
           if git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null; then
             git fetch origin "refs/tags/$tag:refs/tags/$tag"
@@ -505,6 +526,7 @@ jobs:
           download="$(mktemp -d "$RUNNER_TEMP/codifix-published-assets.XXXXXXXX")"
           gh release download "$tag" --dir "$download"
           node scripts/release/verify-download.mjs target/release-assets "$download" "$VERSION"
+          check_source
           if [[ "$VERSION" == *-rc.* ]]; then
             gh release edit "$tag" --draft=false --prerelease=true --latest=false
           else
